@@ -3,11 +3,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import QRCode from "qrcode";
 
-/** QR code que leva para /entrar no endereço atual do site. */
+/** QR code que leva para a página inicial (cadastro) no endereço atual do site. */
 export function QrEntrada({ tamanho = 160, className = "" }: { tamanho?: number; className?: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const origem = useOrigem();
-  const url = origem ? `${origem}/entrar` : "";
+  const url = origem ? `${origem}/` : "";
 
   useEffect(() => {
     if (!url) return;
@@ -32,5 +32,5 @@ function useOrigem() {
 
 export function useUrlEntrada() {
   const host = useSyncExternalStore(semAssinatura, () => window.location.host, () => "");
-  return host ? `${host}/entrar` : "";
+  return host;
 }

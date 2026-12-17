@@ -50,11 +50,11 @@ export default function Copo() {
   const carregar = useCallback(async () => {
     const dados = await buscarEu();
     if (dados) setEu(dados);
-    else router.replace("/entrar");
+    else router.replace("/");
   }, [router]);
 
   useEffect(() => {
-    buscarEu().then((dados) => (dados ? setEu(dados) : router.replace("/entrar")));
+    buscarEu().then((dados) => (dados ? setEu(dados) : router.replace("/")));
   }, [router]);
 
   async function escolher(e: React.ChangeEvent<HTMLInputElement>) {
@@ -97,7 +97,7 @@ export default function Copo() {
   function trocarPessoa() {
     if (!confirm("Sair deste celular? Seus copos continuam registrados, mas você precisará se cadastrar de novo.")) return;
     esquecerToken();
-    router.replace("/entrar");
+    router.replace("/");
   }
 
   if (!eu) {
@@ -173,7 +173,7 @@ export default function Copo() {
       )}
 
       <footer className="flex justify-between text-sm text-suave">
-        <Link href="/" className="underline">
+        <Link href="/dashboard" className="underline">
           Ver o dashboard
         </Link>
         <button onClick={trocarPessoa} className="underline">

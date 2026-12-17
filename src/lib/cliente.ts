@@ -1,10 +1,25 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
 const CHAVE = "dashboard-alcoolico:token";
 
 export const lerToken = () => (typeof window === "undefined" ? null : localStorage.getItem(CHAVE));
 export const salvarToken = (t: string) => localStorage.setItem(CHAVE, t);
 export const esquecerToken = () => localStorage.removeItem(CHAVE);
+
+const assinarStorage = (avisar: () => void) => {
+  window.addEventListener("storage", avisar);
+  return () => window.removeEventListener("storage", avisar);
+};
+
+/**
+ * Token do participante salvo neste aparelho.
+ * `undefined` enquanto ainda não dá para saber (renderização no servidor), `null` se não houver cadastro.
+ */
+export function useToken(): string | null | undefined {
+  return useSyncExternalStore(assinarStorage, lerToken, () => undefined);
+}
 
 /** Reduz a foto no próprio celular antes de enviar (lado maior = `max` px, JPEG). */
 export async function comprimirFoto(arquivo: File, max = 900, qualidade = 0.8): Promise<Blob> {

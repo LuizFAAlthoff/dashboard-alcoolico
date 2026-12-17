@@ -8,12 +8,14 @@ No fim da festa, a linha do tempo mostra a "evolução facial" de cada um, copo 
 
 | Rota | Para quê |
 |---|---|
-| `/` | Dashboard do telão: KPIs, consumo acumulado, previsão de fim do estoque, rankings por pessoa e por área, feed dos últimos copos e QR code de entrada. Atualiza a cada 5 s. |
-| `/entrar` | Destino do QR code. A pessoa informa nome e área/time e aceita o aviso de uso das fotos. O celular guarda o cadastro (sem login). |
-| `/copo` | Botão "Peguei mais uma!": abre a câmera frontal, reduz a foto no celular (~900 px, JPEG) e registra o copo. Intervalo mínimo de 45 s entre copos. |
+| `/` | **Cadastro** (destino do QR code): nome, área/time e aceite do aviso de uso das fotos. O cadastro fica salvo no celular (localStorage, sem login); quem já está cadastrado é levado direto para o `/dashboard`. |
+| `/dashboard` | Dashboard do telão: KPIs, consumo acumulado, previsão de fim do estoque, rankings por pessoa e por área, feed dos últimos copos e QR code de entrada. Atualiza a cada 5 s. No celular de quem está cadastrado, aparece o botão flutuante "Peguei mais uma!". |
+| `/copo` | Abre a câmera frontal, reduz a foto no celular (~900 px, JPEG) e registra o copo. Intervalo mínimo de 45 s entre copos. |
 | `/linha-do-tempo` | Selfies de cada pessoa em ordem. Tem um **modo apresentação** em tela cheia (← → navegam, espaço pausa, Esc sai). |
 | `/qr` | Cartaz com QR code para imprimir e colar perto do barril. |
 | `/admin` | Ajustar o tamanho do copo e o estoque total (usados nos litros e na previsão), apagar copos indevidos e **apagar tudo** depois da festa. |
+
+O endereço antigo `/entrar` redireciona para `/`.
 
 ## Rodando localmente
 
@@ -25,7 +27,7 @@ npm run dev
 Sem variáveis de ambiente, os dados ficam em `.data/` (um `db.json` e a pasta de fotos), que fica fora do Git.
 A senha do `/admin` em desenvolvimento é `cerveja`.
 
-Para testar pelo celular na mesma rede Wi-Fi, acesse `http://<ip-do-computador>:3000/entrar`.
+Para testar pelo celular na mesma rede Wi-Fi, acesse `http://<ip-do-computador>:3000`.
 A câmera só abre direto em HTTPS ou `localhost`. Em HTTP pela rede, o celular oferece a galeria/câmera normalmente pelo seletor de arquivo.
 
 ## Publicando na Vercel
@@ -35,7 +37,7 @@ A câmera só abre direto em HTTPS ou `localhost`. Em HTTP pela rede, o celular 
    - um banco **Postgres (Neon)**, que define `DATABASE_URL`; as tabelas são criadas sozinhas no primeiro acesso;
    - um **Blob store com acesso privado**, que define `BLOB_READ_WRITE_TOKEN`. As fotos são servidas pela rota `/api/fotos/...`, então não ficam públicas no Blob.
 3. Em **Environment Variables**, defina `ADMIN_KEY` com uma senha para o `/admin`. Sem ela, o admin fica desativado em produção.
-4. Faça o deploy, abra `/qr` e imprima o cartaz.
+4. Faça o deploy, abra `/qr` e imprima o cartaz. No telão, abra `/dashboard`.
 
 ## Depois da festa
 

@@ -33,7 +33,7 @@ export default function LinhaDoTempoPage() {
           <p className="text-suave">A evolução facial de cada participante ao longo da noite, copo a copo.</p>
         </div>
         <div className="flex gap-3">
-          <Link href="/" className="rounded-xl border border-borda px-4 py-2.5 text-suave hover:text-foreground">
+          <Link href="/dashboard" className="rounded-xl border border-borda px-4 py-2.5 text-suave hover:text-foreground">
             Voltar ao dashboard
           </Link>
           <button
