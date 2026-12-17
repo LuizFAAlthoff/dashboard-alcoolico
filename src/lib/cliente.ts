@@ -53,3 +53,24 @@ export const hora = (iso: string) =>
 
 export const num = (n: number, casas = 0) =>
   n.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+
+/**
+ * Lê a resposta de uma rota da API como JSON sem quebrar quando o corpo vem vazio ou em HTML
+ * (ex.: erro 500 da plataforma ou 413 por foto grande). Lança Error com mensagem legível se !ok.
+ */
+export async function lerResposta<T = Record<string, unknown>>(r: Response): Promise<T> {
+  const texto = await r.text();
+  let dados: (T & { erro?: string }) | null = null;
+  try {
+    dados = texto ? JSON.parse(texto) : null;
+  } catch {
+    dados = null;
+  }
+  if (!r.ok) {
+    if (dados?.erro) throw new Error(dados.erro);
+    if (r.status === 413) throw new Error("A foto ficou grande demais para enviar. Tente de novo.");
+    throw new Error(`Erro no servidor (HTTP ${r.status}). Tente de novo em instantes.`);
+  }
+  if (dados === null) throw new Error("O servidor respondeu vazio. Tente de novo.");
+  return dados;
+}

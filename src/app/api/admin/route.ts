@@ -1,8 +1,9 @@
+import { comErros } from "@/lib/api";
 import { adminKey } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos } from "@/lib/fotos";
 
-export async function POST(req: Request) {
+async function _POST(req: Request) {
   const chave = adminKey();
   if (!chave) return Response.json({ erro: "Defina ADMIN_KEY nas variáveis de ambiente." }, { status: 503 });
   if (req.headers.get("x-admin-key") !== chave) return Response.json({ erro: "Senha incorreta." }, { status: 401 });
@@ -45,3 +46,5 @@ export async function POST(req: Request) {
       return Response.json({ erro: "Ação desconhecida." }, { status: 400 });
   }
 }
+
+export const POST = comErros(_POST);

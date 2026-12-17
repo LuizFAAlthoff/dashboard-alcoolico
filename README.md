@@ -39,6 +39,13 @@ A câmera só abre direto em HTTPS ou `localhost`. Em HTTP pela rede, o celular 
 3. Em **Environment Variables**, defina `ADMIN_KEY` com uma senha para o `/admin`. Sem ela, o admin fica desativado em produção.
 4. Faça o deploy, abra `/qr` e imprima o cartaz. No telão, abra `/dashboard`.
 
+### Algo deu errado?
+
+Abra `/api/saude` no site publicado. Ele mostra se o banco e as fotos estão configurados (sem expor segredos):
+`"bancoConfigurado": false` indica que falta conectar o Postgres, e `"fotosConfiguradas": false` indica que falta o Blob.
+Depois de conectar algo em **Storage**, faça **Redeploy** para o projeto pegar as variáveis novas.
+O Blob pode ser privado (recomendado) ou público: o app detecta qual e se adapta.
+
 ## Depois da festa
 
 As selfies são dados pessoais. O cadastro avisa que tudo será apagado alguns dias depois. Para cumprir isso,

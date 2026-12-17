@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { salvarToken, useToken } from "@/lib/cliente";
+import { lerResposta, salvarToken, useToken } from "@/lib/cliente";
 
 export default function Cadastro() {
   const router = useRouter();
@@ -36,8 +36,7 @@ export default function Cadastro() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nome, area }),
       });
-      const dados = await r.json();
-      if (!r.ok) throw new Error(dados.erro ?? "Algo deu errado.");
+      const dados = await lerResposta<{ token: string }>(r);
       salvarToken(dados.token);
       router.replace("/dashboard");
     } catch (e) {

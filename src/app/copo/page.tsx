@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { comprimirFoto, esquecerToken, hora, lerToken } from "@/lib/cliente";
+import { comprimirFoto, esquecerToken, hora, lerResposta, lerToken } from "@/lib/cliente";
 
 type Eu = {
   participante: { id: string; nome: string; area: string };
@@ -33,8 +33,7 @@ async function buscarEu(): Promise<Eu | null> {
     esquecerToken();
     return null;
   }
-  if (!r.ok) throw new Error("Falha ao carregar seus dados.");
-  return r.json();
+  return lerResposta<Eu>(r);
 }
 
 const frase = (n: number) => FRASES[Math.min(n, FRASES.length) - 1] ?? FRASES.at(-1)!;
@@ -54,7 +53,9 @@ export default function Copo() {
   }, [router]);
 
   useEffect(() => {
-    buscarEu().then((dados) => (dados ? setEu(dados) : router.replace("/")));
+    buscarEu()
+      .then((dados) => (dados ? setEu(dados) : router.replace("/")))
+      .catch((e: Error) => setErro(e.message));
   }, [router]);
 
   async function escolher(e: React.ChangeEvent<HTMLInputElement>) {
@@ -81,8 +82,7 @@ export default function Copo() {
       const form = new FormData();
       form.append("foto", foto.blob, "selfie.jpg");
       const r = await fetch("/api/copos", { method: "POST", headers: { "x-token": lerToken() ?? "" }, body: form });
-      const dados = await r.json();
-      if (!r.ok) throw new Error(dados.erro ?? "Não deu para registrar.");
+      await lerResposta(r);
       URL.revokeObjectURL(foto.url);
       setFoto(null);
       setEstado("sucesso");
@@ -101,7 +101,11 @@ export default function Copo() {
   }
 
   if (!eu) {
-    return <main className="flex flex-1 items-center justify-center text-suave">Carregando...</main>;
+    return (
+      <main className="flex flex-1 items-center justify-center px-6 text-center text-suave">
+        {erro ?? "Carregando..."}
+      </main>
+    );
   }
 
   const abrirCamera = () => input.current?.click();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { hora } from "@/lib/cliente";
+import { hora, lerResposta } from "@/lib/cliente";
 import type { Ajustes } from "@/lib/types";
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; criadoEm: string };
@@ -22,9 +22,8 @@ export default function Admin() {
       headers: { "Content-Type": "application/json", "x-admin-key": s },
       body: JSON.stringify(corpo),
     });
-    const dados = await r.json();
-    if (!r.ok) throw new Error(dados.erro ?? "Erro");
-    return dados;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return lerResposta<any>(r);
   }
 
   function aplicar(dados: Estado, s: string) {

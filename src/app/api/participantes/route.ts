@@ -1,9 +1,10 @@
+import { comErros } from "@/lib/api";
 import { db } from "@/lib/db";
 
 const limpar = (s: unknown, max: number) =>
   typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
-export async function POST(req: Request) {
+async function _POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const nome = limpar(body.nome, 40);
   const area = limpar(body.area, 40);
@@ -12,3 +13,5 @@ export async function POST(req: Request) {
   const p = await db.criarParticipante(nome, area);
   return Response.json({ token: p.token, participante: { id: p.id, nome: p.nome, area: p.area } });
 }
+
+export const POST = comErros(_POST);

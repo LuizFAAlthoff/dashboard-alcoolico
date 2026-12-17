@@ -1,6 +1,7 @@
+import { comErros } from "@/lib/api";
 import { lerFoto } from "@/lib/fotos";
 
-export async function GET(_req: Request, ctx: RouteContext<"/api/fotos/[...chave]">) {
+async function _GET(_req: Request, ctx: RouteContext<"/api/fotos/[...chave]">) {
   const { chave } = await ctx.params;
   const dados = await lerFoto(chave.join("/"));
   if (!dados) return new Response("Não encontrada", { status: 404 });
@@ -12,3 +13,5 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/fotos/[...chave
     },
   });
 }
+
+export const GET = comErros(_GET);

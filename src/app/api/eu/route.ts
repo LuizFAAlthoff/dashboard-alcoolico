@@ -1,6 +1,7 @@
+import { comErros } from "@/lib/api";
 import { db } from "@/lib/db";
 
-export async function GET(req: Request) {
+async function _GET(req: Request) {
   const token = req.headers.get("x-token") ?? "";
   const eu = token ? await db.participantePorToken(token) : null;
   if (!eu) return Response.json({ erro: "Participante não encontrado." }, { status: 404 });
@@ -13,3 +14,5 @@ export async function GET(req: Request) {
     fotos: meus.filter((c) => c.foto).slice(-6).map((c) => `/api/fotos/${c.foto}`),
   });
 }
+
+export const GET = comErros(_GET);

@@ -1,9 +1,12 @@
+import { comErros } from "@/lib/api";
 import { db } from "@/lib/db";
 import { calcularDashboard } from "@/lib/stats";
 
-export async function GET() {
+async function _GET() {
   const [{ participantes, copos }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
   return Response.json(calcularDashboard(participantes, copos, ajustes), {
     headers: { "Cache-Control": "no-store" },
   });
 }
+
+export const GET = comErros(_GET);

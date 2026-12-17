@@ -1,8 +1,9 @@
+import { comErros } from "@/lib/api";
 import { db } from "@/lib/db";
 import { chaveArea } from "@/lib/stats";
 
 /** Áreas já cadastradas, para sugerir no formulário e evitar grafias diferentes. */
-export async function GET() {
+async function _GET() {
   const { participantes } = await db.tudo();
   const contagem = new Map<string, Map<string, number>>();
   for (const p of participantes) {
@@ -16,3 +17,5 @@ export async function GET() {
     .sort((a, b) => a.localeCompare(b));
   return Response.json(areas, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = comErros(_GET);

@@ -213,3 +213,5 @@ function bancoLocal(): Banco {
 const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
 export const db: Banco = url ? bancoPostgres(url) : bancoLocal();
 export const usandoPostgres = !!url;
+/** Na Vercel o disco é somente leitura: sem Postgres, nada consegue ser gravado. */
+export const bancoConfigurado = usandoPostgres || !process.env.VERCEL;

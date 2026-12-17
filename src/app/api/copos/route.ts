@@ -1,10 +1,11 @@
+import { comErros } from "@/lib/api";
 import { COOLDOWN_SEGUNDOS } from "@/lib/config";
 import { db } from "@/lib/db";
 import { salvarFoto } from "@/lib/fotos";
 
 const MAX_BYTES = 3 * 1024 * 1024;
 
-export async function POST(req: Request) {
+async function _POST(req: Request) {
   const token = req.headers.get("x-token") ?? "";
   const eu = token ? await db.participantePorToken(token) : null;
   if (!eu) return Response.json({ erro: "Cadastre-se primeiro." }, { status: 401 });
@@ -33,3 +34,5 @@ export async function POST(req: Request) {
   const total = copos.filter((c) => c.participanteId === eu.id).length;
   return Response.json({ copo, total });
 }
+
+export const POST = comErros(_POST);

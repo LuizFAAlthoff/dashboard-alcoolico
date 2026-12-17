@@ -9,27 +9,58 @@ import { del, get, put } from "@vercel/blob";
  * caso contrário grava em .data/fotos. Em ambos os casos as fotos são servidas
  * pela rota /api/fotos/<chave>.
  */
-const usandoBlob = !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+export const usandoBlob = !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 const dirLocal = path.join(process.cwd(), ".data", "fotos");
 
+/** Na Vercel o disco é somente leitura: sem Blob configurado, não há onde guardar as fotos. */
+export const fotosConfiguradas = usandoBlob || !process.env.VERCEL;
+
 const chaveValida = (chave: string) => /^selfies\/[\w-]+\.jpg$/.test(chave);
+
+// O store pode ter sido criado como privado (recomendado) ou público. Tentamos o modo
+// preferido e, se o store recusar, o outro; o modo que funcionou fica lembrado.
+type Acesso = "private" | "public";
+let acessoBlob: Acesso | null = process.env.BLOB_ACCESS === "public" ? "public" : null;
+const ordemAcesso = (): Acesso[] =>
+  acessoBlob ? [acessoBlob, acessoBlob === "private" ? "public" : "private"] : ["private", "public"];
 
 export async function salvarFoto(dados: Blob): Promise<string> {
   const chave = `selfies/${Date.now()}-${randomUUID()}.jpg`;
   if (usandoBlob) {
-    await put(chave, dados, { access: "private", contentType: "image/jpeg", addRandomSuffix: false });
-  } else {
-    await fs.mkdir(path.join(dirLocal, "selfies"), { recursive: true });
-    await fs.writeFile(path.join(dirLocal, chave), Buffer.from(await dados.arrayBuffer()));
+    let primeiroErro: unknown;
+    for (const access of ordemAcesso()) {
+      try {
+        await put(chave, dados, { access, contentType: "image/jpeg", addRandomSuffix: false });
+        acessoBlob = access;
+        return chave;
+      } catch (e) {
+        primeiroErro ??= e;
+        console.error(`[fotos] put com access=${access} falhou:`, e);
+      }
+    }
+    throw primeiroErro;
   }
+  if (!fotosConfiguradas) throw new Error("Armazenamento de fotos não configurado (conecte um Blob store ao projeto).");
+  await fs.mkdir(path.join(dirLocal, "selfies"), { recursive: true });
+  await fs.writeFile(path.join(dirLocal, chave), Buffer.from(await dados.arrayBuffer()));
   return chave;
 }
 
 export async function lerFoto(chave: string): Promise<ReadableStream | Uint8Array<ArrayBuffer> | null> {
   if (!chaveValida(chave)) return null;
   if (usandoBlob) {
-    const r = await get(chave, { access: "private" });
-    return r?.stream ?? null;
+    for (const access of ordemAcesso()) {
+      try {
+        const r = await get(chave, { access });
+        if (r?.stream) {
+          acessoBlob = access;
+          return r.stream;
+        }
+      } catch (e) {
+        console.error(`[fotos] get com access=${access} falhou:`, e);
+      }
+    }
+    return null;
   }
   try {
     return new Uint8Array(await fs.readFile(path.join(dirLocal, chave)));
