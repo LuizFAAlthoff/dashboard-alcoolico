@@ -1,0 +1,172 @@
+import { JANELA_RITMO_MIN } from "./config";
+import type { Ajustes, Copo, Participante } from "./types";
+
+const fotoUrl = (chave: string | null) => (chave ? `/api/fotos/${chave}` : null);
+const MIN = 60_000;
+
+export const chaveArea = (area: string) =>
+  area
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+
+export type Dashboard = ReturnType<typeof calcularDashboard>;
+
+export function calcularDashboard(
+  participantes: Participante[],
+  copos: Copo[],
+  ajustes: Ajustes,
+  agora = Date.now(),
+) {
+  const litrosPorCopo = ajustes.copoMl / 1000;
+  const porPessoa = new Map<string, Copo[]>();
+  for (const c of copos) {
+    const lista = porPessoa.get(c.participanteId) ?? [];
+    lista.push(c);
+    porPessoa.set(c.participanteId, lista);
+  }
+  const pessoa = new Map(participantes.map((p) => [p.id, p]));
+  const ts = (c: Copo) => new Date(c.criadoEm).getTime();
+
+  // ---- KPIs
+  const inicioJanela = agora - JANELA_RITMO_MIN * MIN;
+  const coposJanela = copos.filter((c) => ts(c) >= inicioJanela);
+  const ritmoHora = (coposJanela.length * 60) / JANELA_RITMO_MIN;
+  const ativos = new Set(coposJanela.map((c) => c.participanteId)).size;
+  const litros = copos.length * litrosPorCopo;
+  const estoqueRestanteL = Math.max(0, ajustes.estoqueLitros - litros);
+  const litrosPorHora = ritmoHora * litrosPorCopo;
+  const fimPrevisto =
+    estoqueRestanteL > 0 && litrosPorHora > 0
+      ? new Date(agora + (estoqueRestanteL / litrosPorHora) * 60 * MIN).toISOString()
+      : null;
+  const bebedores = porPessoa.size;
+
+  // ---- Ranking individual
+  const ranking = participantes
+    .map((p) => {
+      const meus = porPessoa.get(p.id) ?? [];
+      const ultimo = meus.at(-1);
+      const comFoto = [...meus].reverse().find((c) => c.foto);
+      return {
+        id: p.id,
+        nome: p.nome,
+        area: p.area,
+        copos: meus.length,
+        litros: meus.length * litrosPorCopo,
+        ultimoCopo: ultimo?.criadoEm ?? null,
+        foto: fotoUrl(comFoto?.foto ?? null),
+        naJanela: meus.filter((c) => ts(c) >= inicioJanela).length,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.copos - a.copos ||
+        // empate: quem chegou primeiro àquela contagem fica na frente
+        (a.ultimoCopo ?? "").localeCompare(b.ultimoCopo ?? "") ||
+        a.nome.localeCompare(b.nome),
+    );
+
+  // ---- Por área (agrupa grafias diferentes: "TI", "ti", "T.I.")
+  const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number }>();
+  for (const p of participantes) {
+    const k = chaveArea(p.area) || "semarea";
+    const g = grupos.get(k) ?? { nomes: new Map(), pessoas: 0, copos: 0 };
+    g.nomes.set(p.area, (g.nomes.get(p.area) ?? 0) + 1);
+    g.pessoas += 1;
+    g.copos += porPessoa.get(p.id)?.length ?? 0;
+    grupos.set(k, g);
+  }
+  const areas = [...grupos.values()]
+    .map((g) => ({
+      area: [...g.nomes.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      pessoas: g.pessoas,
+      copos: g.copos,
+      litros: g.copos * litrosPorCopo,
+      mediaPorPessoa: g.copos / g.pessoas,
+    }))
+    .sort((a, b) => b.copos - a.copos || b.mediaPorPessoa - a.mediaPorPessoa);
+
+  // ---- Série temporal em baldes de 15 min
+  const BALDE = 15 * MIN;
+  const serie: { t: string; copos: number; acumulado: number; litros: number }[] = [];
+  if (copos.length) {
+    const inicio = Math.floor(ts(copos[0]) / BALDE) * BALDE;
+    const fim = Math.max(agora, ts(copos[copos.length - 1]));
+    let acumulado = 0;
+    let i = 0;
+    for (let t = inicio; t <= fim; t += BALDE) {
+      let n = 0;
+      while (i < copos.length && ts(copos[i]) < t + BALDE) {
+        n++;
+        i++;
+      }
+      acumulado += n;
+      serie.push({ t: new Date(t).toISOString(), copos: n, acumulado, litros: acumulado * litrosPorCopo });
+    }
+  }
+
+  // ---- Feed dos últimos copos
+  const ordem = new Map<string, number>();
+  for (const lista of porPessoa.values()) lista.forEach((c, i) => ordem.set(c.id, i + 1));
+  const feed = copos
+    .slice(-12)
+    .reverse()
+    .map((c) => ({
+      id: c.id,
+      nome: pessoa.get(c.participanteId)?.nome ?? "?",
+      area: pessoa.get(c.participanteId)?.area ?? "",
+      foto: fotoUrl(c.foto),
+      criadoEm: c.criadoEm,
+      n: ordem.get(c.id) ?? 0,
+    }));
+
+  // ---- Destaques
+  const lider = ranking[0]?.copos ? ranking[0] : null;
+  const areaMaisSedenta = [...areas].filter((a) => a.copos > 0).sort((a, b) => b.mediaPorPessoa - a.mediaPorPessoa)[0] ?? null;
+  const embalado = [...ranking].filter((r) => r.naJanela > 0).sort((a, b) => b.naJanela - a.naJanela)[0] ?? null;
+
+  return {
+    agora: new Date(agora).toISOString(),
+    ajustes,
+    kpis: {
+      copos: copos.length,
+      litros,
+      participantes: participantes.length,
+      bebedores,
+      ativos,
+      ritmoHora,
+      mediaPorPessoa: bebedores ? copos.length / bebedores : 0,
+      estoqueLitros: ajustes.estoqueLitros,
+      estoqueRestanteL,
+      fimPrevisto,
+      primeiroCopo: copos[0]?.criadoEm ?? null,
+    },
+    ranking,
+    areas,
+    serie,
+    feed,
+    destaques: { lider, areaMaisSedenta, embalado },
+  };
+}
+
+export type LinhaDoTempo = ReturnType<typeof calcularLinhaDoTempo>;
+
+export function calcularLinhaDoTempo(participantes: Participante[], copos: Copo[]) {
+  return participantes
+    .map((p) => {
+      const meus = copos.filter((c) => c.participanteId === p.id);
+      return {
+        id: p.id,
+        nome: p.nome,
+        area: p.area,
+        total: meus.length,
+        fotos: meus
+          .map((c, i) => ({ id: c.id, n: i + 1, criadoEm: c.criadoEm, foto: fotoUrl(c.foto) }))
+          .filter((f): f is typeof f & { foto: string } => !!f.foto),
+      };
+    })
+    .filter((p) => p.fotos.length > 0)
+    .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+}

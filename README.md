@@ -1,0 +1,53 @@
+# Dashboard Alcoólico 🍺
+
+Business Intelligence aplicado à confraternização: um dashboard ao vivo do consumo de cerveja da festa.
+Cada pessoa escaneia um QR code, se cadastra com nome e área, e a cada copo tira uma selfie pelo celular.
+No fim da festa, a linha do tempo mostra a "evolução facial" de cada um, copo a copo.
+
+## Páginas
+
+| Rota | Para quê |
+|---|---|
+| `/` | Dashboard do telão: KPIs, consumo acumulado, previsão de fim do estoque, rankings por pessoa e por área, feed dos últimos copos e QR code de entrada. Atualiza a cada 5 s. |
+| `/entrar` | Destino do QR code. A pessoa informa nome e área/time e aceita o aviso de uso das fotos. O celular guarda o cadastro (sem login). |
+| `/copo` | Botão "Peguei mais uma!": abre a câmera frontal, reduz a foto no celular (~900 px, JPEG) e registra o copo. Intervalo mínimo de 45 s entre copos. |
+| `/linha-do-tempo` | Selfies de cada pessoa em ordem. Tem um **modo apresentação** em tela cheia (← → navegam, espaço pausa, Esc sai). |
+| `/qr` | Cartaz com QR code para imprimir e colar perto do barril. |
+| `/admin` | Ajustar o tamanho do copo e o estoque total (usados nos litros e na previsão), apagar copos indevidos e **apagar tudo** depois da festa. |
+
+## Rodando localmente
+
+```bash
+npm install
+npm run dev
+```
+
+Sem variáveis de ambiente, os dados ficam em `.data/` (um `db.json` e a pasta de fotos), que fica fora do Git.
+A senha do `/admin` em desenvolvimento é `cerveja`.
+
+Para testar pelo celular na mesma rede Wi-Fi, acesse `http://<ip-do-computador>:3000/entrar`.
+A câmera só abre direto em HTTPS ou `localhost`. Em HTTP pela rede, o celular oferece a galeria/câmera normalmente pelo seletor de arquivo.
+
+## Publicando na Vercel
+
+1. Importe o repositório na Vercel (framework: Next.js, sem configuração extra).
+2. Em **Storage**, crie e conecte ao projeto:
+   - um banco **Postgres (Neon)**, que define `DATABASE_URL`; as tabelas são criadas sozinhas no primeiro acesso;
+   - um **Blob store com acesso privado**, que define `BLOB_READ_WRITE_TOKEN`. As fotos são servidas pela rota `/api/fotos/...`, então não ficam públicas no Blob.
+3. Em **Environment Variables**, defina `ADMIN_KEY` com uma senha para o `/admin`. Sem ela, o admin fica desativado em produção.
+4. Faça o deploy, abra `/qr` e imprima o cartaz.
+
+## Depois da festa
+
+As selfies são dados pessoais. O cadastro avisa que tudo será apagado alguns dias depois. Para cumprir isso,
+use **Apagar todos os dados** no `/admin`, que remove participantes, copos e fotos do banco e do Blob.
+
+## Estrutura
+
+- `src/lib/db.ts`: camada de dados (Postgres/Neon ou arquivo JSON local)
+- `src/lib/fotos.ts`: armazenamento das selfies (Vercel Blob privado ou disco local)
+- `src/lib/stats.ts`: cálculo dos KPIs, rankings, série temporal e linha do tempo
+- `src/lib/config.ts`: valores padrão (copo de 300 ml, estoque de 100 L, intervalo entre copos)
+- `src/app/api/*`: rotas de API usadas pelas páginas
+
+Beba com moderação. Se for dirigir, chame um carro. 🚕
