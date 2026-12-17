@@ -4,6 +4,23 @@ Business Intelligence aplicado à confraternização: um dashboard ao vivo do co
 Cada pessoa escaneia um QR code, se cadastra com nome e área, e a cada copo tira uma selfie pelo celular.
 No fim da festa, a linha do tempo mostra a "evolução facial" de cada um, copo a copo.
 
+## Status atual (17/12/2026)
+
+- ✅ Código completo e testado localmente: cadastro, registro de copo com selfie, dashboard, linha do tempo, QR e admin.
+- ✅ Deploy na Vercel feito, com o **Postgres (Neon) conectado e funcionando**.
+- ❌ **Falta conectar o Blob** (as fotos). Sem ele, registrar copo dá o erro "Armazenamento de fotos não configurado".
+- ❌ **Falta definir `ADMIN_KEY`**. Sem ela, o `/admin` fica desligado em produção.
+
+### Próximos passos (no painel da Vercel)
+
+1. Projeto → **Storage** → **Create** → **Blob** (de preferência **Private**) → conectar ao projeto.
+2. Projeto → **Settings → Environment Variables** → criar `ADMIN_KEY` com uma senha.
+3. **Deployments** → **Redeploy** do último deploy.
+4. Abrir `/api/saude`: `fotosConfiguradas` e `adminAtivo` devem aparecer como `true`.
+5. Testar no celular: abrir o site, se cadastrar, registrar um copo com selfie e ver aparecer no `/dashboard`.
+6. Imprimir o cartaz em `/qr`. No telão, abrir `/dashboard`.
+7. Antes da festa, entrar no `/admin` e apagar os dados de teste (**Apagar todos os dados**). Ajustar também o tamanho do copo e o estoque.
+
 ## Páginas
 
 | Rota | Para quê |
