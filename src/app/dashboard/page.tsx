@@ -2,9 +2,11 @@
 
 import { Camera, CircleAlert, Maximize2, Minimize2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Area, AreaChart, AreaRevealShape, CartesianGrid, matchByDataKey, XAxis, YAxis, type AreaRevealShapeProps } from "recharts";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
+import { AcessoNoCelular } from "@/components/AcessoNoCelular";
+import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { LinkBotaoChopp } from "@/components/BotaoChopp";
 import {
   IconeAreaSedenta,
@@ -22,35 +24,31 @@ import {
 } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
-import { HORARIO_FESTA, INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "@/lib/config";
+import { hora, lerResposta, num, useToken } from "@/lib/cliente";
+import { HORARIO_FESTA, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
 import { cn } from "@/lib/utils";
+
+const GraficoConsumo = dynamic(() => import("./GraficoConsumo"), { ssr: false, loading: EspacoGrafico });
+
+function EspacoGrafico() {
+  return <Skeleton aria-hidden="true" className="h-[220px] w-full motion-reduce:animate-none xl:h-[245px] 2xl:h-[280px]" />;
+}
 
 const ATUALIZAR_MS = 5000;
 const LIMITE_RANKING_MOBILE = 5;
 const LIMITE_RANKING_DESKTOP = 7;
-const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
-const acompanharHorario = matchByDataKey("t");
 const diaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, day: "2-digit", month: "2-digit" });
 const horaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
 const inicioFesta = Date.parse(HORARIO_FESTA.inicio);
 const fimFesta = Date.parse(HORARIO_FESTA.fim);
 const rotuloHorario = (instante: number) => horaBrasilia.format(instante).replace(/:00$/, "h").replace(":", "h");
-
-type EuResumo = {
-  participante: { id: string; nome: string; area: string };
-  copos: number;
-  posicao: number | null;
-};
 
 type PrevisaoEstoque = { texto: string; horario?: string; data?: string; duraAteOFim?: boolean };
 
@@ -82,22 +80,49 @@ function progressoPrevisao(kpis: Dashboard["kpis"]) {
 
 export default function Painel() {
   const [dados, setDados] = useState<Dashboard | null>(null);
-  const [eu, setEu] = useState<EuResumo | null>(null);
+  const [perfil, setPerfil] = useState<{ token: string; id: string } | null>(null);
   const [offline, setOffline] = useState(false);
   const [semConvite, setSemConvite] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [modoTelao, setModoTelao] = useState(false);
   const fullscreenAtivo = useRef(false);
   const token = useToken();
+  const meuId = perfil?.token === token ? perfil?.id : undefined;
+  const indiceNoRanking = dados?.ranking.findIndex((pessoa) => pessoa.id === meuId) ?? -1;
+  const eu = dados?.ranking[indiceNoRanking];
 
   useEffect(() => {
+    if (token === undefined) return;
     const controle = new AbortController();
     let intervalo: ReturnType<typeof setTimeout>;
     let buscando = false;
     let bloqueado = false;
+    let perfilSolicitado = false;
+
+    async function buscarPerfil() {
+      if (!token || perfilSolicitado) return;
+      perfilSolicitado = true;
+      try {
+        const resposta = await fetch("/api/eu?somenteId=1", {
+          headers: { "x-token": token },
+          cache: "no-store",
+          signal: controle.signal,
+        });
+        if (resposta.status === 404 || resposta.status === 403) {
+          if (!controle.signal.aborted) setPerfil(null);
+          return;
+        }
+        const { id } = await lerResposta<{ id: string }>(resposta);
+        if (!controle.signal.aborted) setPerfil({ token, id });
+      } catch {
+        perfilSolicitado = false;
+      }
+    }
+
     async function buscar() {
       if (document.hidden || buscando || bloqueado || controle.signal.aborted) return;
       buscando = true;
+      void buscarPerfil();
       try {
         const resposta = await fetch("/api/dashboard", { cache: "no-store", signal: controle.signal });
         if (resposta.status === 403) {
@@ -108,18 +133,6 @@ export default function Painel() {
           return;
         }
         const painel = await lerResposta<Dashboard>(resposta);
-        const tokenAtual = lerToken();
-        let meuResumo: EuResumo | null = null;
-        if (tokenAtual) {
-          const rEu = await fetch("/api/eu", {
-            headers: { "x-token": tokenAtual },
-            cache: "no-store",
-            signal: controle.signal,
-          }).catch(() => null);
-          if (rEu?.ok) {
-            meuResumo = await rEu.json().catch(() => null);
-          }
-        }
         if (!controle.signal.aborted) {
           setDados((anterior) => {
             const serie = anterior?.serie;
@@ -129,7 +142,6 @@ export default function Painel() {
             });
             return { ...painel, serie: semMudanca && serie ? serie : painel.serie };
           });
-          setEu(meuResumo);
           setOffline(false);
           setSemConvite(false);
         }
@@ -291,6 +303,8 @@ export default function Painel() {
         </div>
       </header>
 
+      {token && dados && !modoTelao && <AcessoNoCelular token={token} />}
+
       {/* Faixa "Sua posição" no desktop */}
       {eu && !modoTelao && (
         <Link
@@ -298,10 +312,10 @@ export default function Painel() {
           className="hidden min-h-11 items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.08] px-3.5 py-2 text-sm transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:flex"
         >
           <span className="min-w-0 truncate">
-            <strong className="font-semibold text-foreground">Você ({eu.participante.nome}):</strong>{" "}
+            <strong className="font-semibold text-foreground">Você ({eu.nome}):</strong>{" "}
             <span className="text-muted-foreground tabular-nums">
               {num(eu.copos)} {eu.copos === 1 ? "copo" : "copos"} ·{" "}
-              {eu.posicao ? `${num(eu.posicao)}º no ranking` : "Ainda sem copos"}
+              {eu.copos > 0 ? `${num(indiceNoRanking + 1)}º no ranking` : "Ainda sem copos"}
             </span>
           </span>
           <span className="shrink-0 text-xs font-semibold text-primary">Meu perfil →</span>
@@ -335,7 +349,7 @@ export default function Painel() {
           </section>
 
           <BarrilMobile dados={dados} percentual={percentualEstoque} critico={estoqueCritico} />
-          <PodioMobile dados={dados.ranking} meuId={eu?.participante.id} />
+          <PodioMobile dados={dados.ranking} meuId={meuId} />
 
           {/* No desktop, a previsão ocupa duas colunas na faixa de indicadores. */}
           <section
@@ -372,7 +386,7 @@ export default function Painel() {
 
           <div className="order-4 grid min-w-0 gap-3 lg:order-3 xl:col-span-7 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
             <div className="grid min-w-0 content-start gap-3 xl:gap-4">
-              <Grafico dados={dados} />
+              <Grafico dados={dados} prioritario={modoTelao} />
 
               <div className="hidden gap-4 lg:grid lg:grid-cols-2">
                 <Card
@@ -408,7 +422,7 @@ export default function Painel() {
                 <RankingPessoas
                   dados={dados.ranking}
                   limite={LIMITE_RANKING_DESKTOP}
-                  meuId={eu?.participante.id}
+                  meuId={meuId}
                 />
               </CardContent>
             </Card>
@@ -755,47 +769,30 @@ function CardEstoque({
   );
 }
 
-function AreaCerveja(props: AreaRevealShapeProps) {
-  const id = useId();
-  const chopp = `${id}-chopp`;
-  const bolhas = `${id}-bolhas`;
-  return (
-    <>
-      <defs>
-        <linearGradient id={chopp} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#ffc750" stopOpacity={0.77} />
-          <stop offset="44%" stopColor="#d98216" stopOpacity={0.56} />
-          <stop offset="100%" stopColor="#a24a09" stopOpacity={0.24} />
-        </linearGradient>
-        <pattern id={bolhas} width={88} height={76} patternUnits="userSpaceOnUse">
-          <g fill="none" stroke="#ffe4a3" strokeWidth={0.9}>
-            <circle cx={13} cy={23} r={2.2} opacity={0.4} />
-            <circle cx={28} cy={57} r={3} opacity={0.27} />
-            <circle cx={44} cy={14} r={1.4} opacity={0.54} />
-            <circle cx={63} cy={44} r={2.5} opacity={0.34} />
-            <circle cx={78} cy={65} r={1.6} opacity={0.43} />
-            <circle cx={80} cy={25} r={1.2} opacity={0.36} />
-          </g>
-        </pattern>
-      </defs>
-      <AreaRevealShape {...props} fill={`url(#${chopp})`} fillOpacity={1} />
-      <g pointerEvents="none" aria-hidden="true">
-        <AreaRevealShape {...props} id={undefined} stroke="none" fill={`url(#${bolhas})`} fillOpacity={1} />
-      </g>
-    </>
-  );
-}
+function Grafico({ dados, prioritario }: { dados: Dashboard; prioritario: boolean }) {
+  const [visivel, setVisivel] = useState(false);
+  const regiao = useRef<HTMLDivElement>(null);
+  const temPontos = dados.serie.length > 0;
 
-function Grafico({ dados }: { dados: Dashboard }) {
-  const serie = dados.serie;
-  const pontos = useMemo(() => {
-    const primeiro = serie[0];
-    if (!primeiro) return serie;
-    const t = new Date(Date.parse(primeiro.t) - INTERVALO_SERIE_MIN * 60_000).toISOString();
-    return [{ t, copos: 0, acumulado: 0, litros: 0 }, ...serie];
-  }, [serie]);
+  useEffect(() => {
+    if (!temPontos || visivel || !regiao.current) return;
+    if (!("IntersectionObserver" in window)) {
+      const quadro = requestAnimationFrame(() => setVisivel(true));
+      return () => cancelAnimationFrame(quadro);
+    }
+    const observador = new IntersectionObserver(([entrada]) => {
+      if (entrada.isIntersecting) {
+        setVisivel(true);
+        observador.disconnect();
+      }
+    }, { rootMargin: "80px 0px" });
+    observador.observe(regiao.current);
+    return () => observador.disconnect();
+  }, [temPontos, visivel]);
+
   return (
     <Card
+      ref={regiao}
       role="region"
       aria-labelledby="consumo"
       className="min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(3.5)] sm:[--card-spacing:--spacing(4)]"
@@ -809,55 +806,8 @@ function Grafico({ dados }: { dados: Dashboard }) {
         </p>
       </CardHeader>
       <CardContent className="min-w-0 pl-2 sm:pl-3">
-        {pontos.length ? (
-          <ChartContainer
-            config={configuracaoGrafico}
-            className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-area-curve]:drop-shadow-[0_1px_4px_rgba(245,184,46,0.55)]"
-          >
-            <AreaChart accessibilityLayer data={pontos} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis
-                dataKey="t"
-                tickFormatter={hora}
-                tick={{ fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                minTickGap={28}
-                interval="preserveStartEnd"
-                padding={{ left: 4, right: 4 }}
-              />
-              <YAxis
-                width={43}
-                allowDecimals={false}
-                tickCount={5}
-                tick={{ fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={5}
-                tickFormatter={(valor: number) =>
-                  valor >= 1000 ? Intl.NumberFormat("pt-BR", { notation: "compact" }).format(valor) : num(valor)
-                }
-              />
-              <ChartTooltip
-                isAnimationActive={false}
-                content={<ChartTooltipContent labelFormatter={(valor) => hora(String(valor))} />}
-              />
-              <Area
-                type="monotone"
-                dataKey="acumulado"
-                stroke="#fff1c7"
-                strokeWidth={3}
-                fill="var(--color-acumulado)"
-                shape={AreaCerveja}
-                dot={false}
-                isAnimationActive="auto"
-                animationDuration={380}
-                animationMatchBy={acompanharHorario}
-                activeDot={{ r: 4, fill: "#fff1c7", stroke: "var(--primary)" }}
-              />
-            </AreaChart>
-          </ChartContainer>
+        {temPontos ? (
+          (visivel || prioritario) ? <GraficoConsumo serie={dados.serie} /> : <EspacoGrafico />
         ) : (
           <Vazio>O gráfico aparece depois do primeiro registro.</Vazio>
         )}
@@ -1063,17 +1013,7 @@ function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
 
 function Retrato({ src, nome, className }: { src: string | null; nome: string; className?: string }) {
   return (
-    <Avatar aria-hidden="true" className={cn("size-8 shrink-0", className)}>
-      {src && <AvatarImage src={src} alt="" loading="lazy" />}
-      <AvatarFallback className="bg-secondary text-xs font-medium text-foreground">
-        {nome
-          .trim()
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((parte) => parte[0]?.toUpperCase())
-          .join("") || "?"}
-      </AvatarFallback>
-    </Avatar>
+    <AvatarPessoa foto={src} nome={nome} className={className} classNameIniciais="bg-secondary text-xs font-medium text-foreground" />
   );
 }
 

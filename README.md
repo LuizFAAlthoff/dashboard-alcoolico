@@ -21,13 +21,13 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 
 | Rota | O que faz |
 | --- | --- |
-| `/` | Cadastro rápido por nome e equipe e aceite do aviso sobre as fotos. Para retomar um perfil em outro aparelho, toque em **Recuperar perfil** e informe seu código, nome e equipe. O código fica em **Meu perfil → Código de recuperação** no aparelho em que a sessão já está ativa. Suporta `?destino=/copo` para abrir a captura após entrar. |
+| `/` | Cadastro rápido por nome e equipe e aceite do aviso sobre as fotos. O acesso fica salvo no navegador usado para entrar. Suporta `?destino=/copo` para abrir a captura após entrar. |
 | `/dashboard` | No mobile, os totais de copos e litros aparecem antes do barril de estoque, do pódio com selfies, do gráfico acumulado e do ranking por área. No desktop, a previsão de estoque ganha duas colunas e o painel tem **Modo telão**. O botão **Registrar copo** fica no centro do rodapé mobile. |
 | `/feed` | Feed ao vivo da festa com selfies, registros, legenda opcional, 6 emoticons customizados de chopp (Saúde!, Trincando, Embalado, Lenda, Kkkk, Mais uma!) em linha compacta, composer de mensagens no topo e comentários em cada copo. |
 | `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
 | `/linha-do-tempo` | Tela **Evolução**: selfies por participante, com número do copo e horário. As fotos podem ser ampliadas. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
-| `/perfil` | Resumo pessoal, edição de nome, equipe e foto do perfil, compartilhamento do convite, código de recuperação e carrossel das suas selfies. Ao mudar de equipe, os copos da pessoa passam a contar para a nova equipe. |
-| `/admin` | Acesso da organização por senha, com sessão de oito horas. Permite corrigir o volume, moderar o feed e ajustar o estoque. Use **Zerar registros** para preparar a festa mantendo os perfis e o acesso dos participantes. Em **Perfis cadastrados**, exclua individualmente as contas de teste. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
+| `/perfil` | Resumo pessoal, edição de nome, equipe e foto do perfil, compartilhamento do link e carrossel das suas selfies. Ao mudar de equipe, os copos da pessoa passam a contar para a nova equipe. |
+| `/admin` | Organizador com cadastro autorizado entra por **Meu perfil → Administração**. O acesso por senha também funciona quando configurado. A sessão administrativa dura oito horas. Permite corrigir o volume, moderar o feed e ajustar o estoque. Use **Zerar registros** para preparar a festa mantendo os perfis e seus acessos. Em **Perfis cadastrados**, exclua individualmente as contas de teste. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
 
 A festa está prevista para **20/12/2026, das 11h30 às 18h, no horário de Florianópolis**. A previsão de fim do estoque usa o volume dos últimos 60 minutos e considera cinco registros como amostra mínima. Durante a festa, quando o estoque tende a passar do horário de encerramento, o painel indica que deve durar até as 18h.
 
@@ -44,14 +44,14 @@ npm run test:e2e
 
 Para revisar o fluxo, faça um cadastro de teste, registre uma foto com legenda e confirme a atualização do painel, sua presença no feed e suas selfies em `/perfil` e `/linha-do-tempo`. Confira os tamanhos de celular e desktop, o gráfico por teclado e a apresentação. Use um banco isolado para testar exclusões na administração.
 
-A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão, escolha de volume, recuperação de perfil, reenvio, bloqueio de duplicatas e liberação da reserva. Confira a câmera física em um aparelho real. Veja os [critérios de revisão visual](design.md#critérios-para-revisar-a-implementação).
+A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão, escolha de volume, acesso salvo por cookie, reenvio, bloqueio de duplicatas e liberação da reserva. Confira a câmera física em um aparelho real. Veja os [critérios de revisão visual](design.md#critérios-para-revisar-a-implementação).
 
 ## Publicar na Vercel
 
 1. Importe ou abra o projeto `dashboard-alcoolico` no time `LuluDev`, com o framework Next.js.
 2. Conecte um Postgres no Neon e disponibilize `DATABASE_URL` ou `POSTGRES_URL`. As tabelas são criadas no primeiro acesso.
 3. Conecte um Vercel Blob privado para as selfies. O app aceita `BLOB_READ_WRITE_TOKEN` ou a configuração de OIDC do projeto com `BLOB_STORE_ID`. [Vercel Blob privado](https://vercel.com/docs/vercel-blob/private-storage) · [Autenticação do SDK](https://vercel.com/docs/vercel-blob/using-blob-sdk#authentication)
-4. Gere uma senha aleatória no gerenciador de senhas da organização e configure-a como `ADMIN_KEY` em **Production**, seguida de um novo deploy. Use essa senha em `/admin`. Sem a variável, o admin fica desativado em produção. [Variáveis de ambiente da Vercel](https://vercel.com/docs/environment-variables)
+4. Os perfis da organização são autorizados por ID. Para substituir os perfis definidos no código, configure `ADMIN_PARTICIPANT_IDS` com os IDs separados por vírgulas. Para ter também um acesso independente por senha, configure `ADMIN_KEY`. Após mudar as variáveis em **Production**, faça um novo deploy. [Variáveis de ambiente da Vercel](https://vercel.com/docs/environment-variables)
 5. Deixe `EVENT_INVITE_KEY` sem valor para liberar o acesso direto pelo endereço do site. Compartilhe `https://seu-dominio/` no grupo. No computador do telão, abra `/dashboard` e selecione **Modo telão**. O QR abre o mesmo site e encaminha os participantes para o registro de copo depois de entrar.
 6. Abra `/api/saude` e confira `banco`, `bancoConfigurado`, `bancoOk`, `fotos`, `fotosConfiguradas` e `adminAtivo`. Teste entrada pelo link normal e envio de selfie no endereço publicado. Em um banco já usado, confira o estoque inicial no admin, pois os ajustes salvos prevalecem sobre o padrão.
 
@@ -62,13 +62,17 @@ A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão,
 | `bancoConfigurado: false` | Conexão do Neon e variáveis do ambiente publicado. |
 | `bancoOk: false` | Detalhe em `erroBanco` e acesso ao Postgres. |
 | `fotosConfiguradas: false` | Conexão e configuração do Vercel Blob. |
-| `adminAtivo: false` | `ADMIN_KEY` no ambiente publicado. |
+| `adminAtivo: false` | Perfis autorizados e senha administrativa no ambiente publicado. |
 
 ### Notificações do navegador
 
 Gere um par com `npx web-push generate-vapid-keys` e configure `VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY` no ambiente publicado. Mantenha o mesmo par durante a festa, pois trocar as chaves exige que os participantes assinem novamente. Se quiser informar o contato da organização ao provedor de push, defina `VAPID_SUBJECT` com um endereço `mailto:` ou uma URL HTTPS.
 
-Em **Meu perfil**, selecione **Ativar notificações** e aceite a permissão do navegador. Os avisos chegam para recados, comentários, selfies e trocas de liderança geral. A inscrição é por navegador ou aparelho. No iPhone e iPad, abra o CHOPP BI pelo ícone da Tela de Início para ativar. Em dispositivos na rede da festa, acesse o endereço publicado em HTTPS.
+Depois do cadastro, o painel mobile mostra **App e avisos → Configurar**. A pessoa pode dispensar a sugestão e usar as mesmas opções em **Meu perfil**. No Android, o botão **Instalar CHOPP BI** abre o convite do Chrome quando disponível. O menu do navegador oferece a instalação manual. No iPhone e iPad, use **Compartilhar → Adicionar à Tela de Início** no Safari e abra o app pelo ícone antes de ativar as notificações.
+
+Em aparelhos com iOS ou iPadOS anteriores ao 17.2, quem quiser usar o ícone deve adicionar o site à Tela de Início e fazer o primeiro cadastro por lá. A cópia do cookie ao adicionar o app passou a ser suportada [no iOS e iPadOS 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/).
+
+Selecione **Ativar notificações** e aceite a permissão do navegador. Os avisos chegam para recados, comentários, selfies e trocas de liderança geral. A inscrição é por navegador ou aparelho. Em dispositivos na rede da festa, acesse o endereço publicado em HTTPS. Após o deploy, confira `notificacoesConfiguradas` em `/api/saude` e valide a entrega em aparelhos reais.
 
 ### Depois da festa
 

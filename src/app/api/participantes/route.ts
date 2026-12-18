@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { recuperacaoValida } from "@/lib/acesso-evento";
 import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
 
@@ -10,9 +9,8 @@ async function _POST(req: Request) {
 
   if (nome.length < 2) return Response.json({ erro: "Informe seu nome." }, { status: 400 });
   if (area.length < 2) return Response.json({ erro: "Informe sua área ou time." }, { status: 400 });
-  const recuperando = body?.acao === "recuperar" || Boolean(body?.codigo);
-  if (recuperando && !limparTexto(body?.codigo, 48)) {
-    return Response.json({ erro: "Informe o código de recuperação." }, { status: 400 });
+  if (body?.acao === "recuperar" || body?.codigo) {
+    return Response.json({ erro: "Abra o CHOPP BI onde você fez o cadastro." }, { status: 410 });
   }
 
   const envio = req.headers.get("x-envio-id");
@@ -20,18 +18,16 @@ async function _POST(req: Request) {
     return Response.json({ erro: "Identificador de cadastro inválido." }, { status: 400 });
   const tokenCadastro = envio ? createHash("sha256").update(`cadastro:${envio}`).digest("base64url") : undefined;
   let existente = await db.participantePorNomeArea(nome, area);
-  if (!existente && !recuperando) {
+  if (!existente) {
     const p = await db.criarParticipante(nome, area, tokenCadastro);
     if (p) return Response.json({ token: p.token, participante: { id: p.id, nome: p.nome, area: p.area } });
     existente = await db.participantePorNomeArea(nome, area);
   }
   if (existente) {
-    const autorizado = recuperando ? recuperacaoValida(existente.token, body.codigo) : existente.token === tokenCadastro;
-    if (!autorizado) {
+    if (existente.token !== tokenCadastro) {
       return Response.json(
         {
-          conflito: true,
-          erro: recuperando ? "Código de recuperação incorreto." : "Já existe um perfil com esse nome e área.",
+          erro: "Já existe um perfil com esse nome e equipe. Se for seu, abra o CHOPP BI onde você já entrou. Se for de outra pessoa, acrescente seu sobrenome.",
         },
         { status: 409 },
       );
@@ -43,7 +39,6 @@ async function _POST(req: Request) {
     });
   }
 
-  if (recuperando) return Response.json({ erro: "Confira o nome e a área do seu perfil." }, { status: 404 });
   return Response.json({ erro: "Tente entrar novamente." }, { status: 409 });
 }
 
