@@ -1,4 +1,4 @@
-import { comAcessoEvento } from "@/lib/api";
+import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { db } from "@/lib/db";
 import { ehTipoReacao } from "@/lib/reacoes";
 import { resumirReacoes } from "@/lib/stats";
@@ -21,7 +21,9 @@ async function _POST(req: Request) {
     return Response.json({ erro: "Publicação não encontrada." }, { status: 404 });
   }
 
-  const { ativo } = await db.alternarReacao(alvoTipo, alvoId, eu.id, emoji);
+  const resultado = await db.alternarReacao(alvoTipo, alvoId, eu.id, emoji);
+  if (!resultado) return festaEncerrada();
+  const { ativo } = resultado;
   const reacoes = await db.reacoesDoAlvo(alvoTipo, alvoId);
   return Response.json({ ativo, ...resumirReacoes(reacoes, eu.id) });
 }

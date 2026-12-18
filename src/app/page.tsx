@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { LogoChoppBi } from "@/components/IconesChopp";
+import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { Creditos } from "@/components/Creditos";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ function CadastroConteudo() {
   const [erro, setErro] = useState("");
   const [validar, setValidar] = useState(false);
   const [semConvite, setSemConvite] = useState(false);
+  const [encerrada, setEncerrada] = useState(false);
   const envio = useRef(false);
   const tentativa = useRef<{ nome: string; area: string; id: string } | null>(null);
 
@@ -73,7 +75,10 @@ function CadastroConteudo() {
     fetch("/api/areas", { signal: controle.signal })
       .then(async (resposta) => {
         if (resposta.status === 403) setSemConvite(true);
-        else setAreas(await lerResposta<string[]>(resposta));
+        else {
+          setEncerrada(resposta.headers.get("x-festa-encerrada") === "1");
+          setAreas(await lerResposta<string[]>(resposta));
+        }
       })
       .catch(() => {});
     return () => controle.abort();
@@ -114,6 +119,10 @@ function CadastroConteudo() {
         }),
       });
 
+      if (resposta.status === 423) {
+        setEncerrada(true);
+        return;
+      }
       const dados = await lerResposta<{ token: string }>(resposta);
       salvarToken(dados.token);
       router.replace(destino);
@@ -137,14 +146,16 @@ function CadastroConteudo() {
       </header>
 
       <div className="mt-5 space-y-1">
-        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Entrar na festa</h1>
-        <p className="text-muted-foreground">Use seu nome e equipe. Seu acesso fica salvo neste aparelho.</p>
+        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">{encerrada ? "Retrospectiva da festa" : "Entrar na festa"}</h1>
+        {!encerrada && <p className="text-muted-foreground">Use seu nome e equipe. Seu acesso fica salvo neste aparelho.</p>}
       </div>
 
       {token === undefined || (token && !verificado) ? (
         <div role="status" className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden="true" /> Verificando cadastro…
         </div>
+      ) : encerrada ? (
+        <div className="mt-5"><AvisoRetrospectiva /></div>
       ) : semConvite ? (
         <Alert className="mt-6 rounded-lg p-3">
           <CircleAlert aria-hidden="true" />

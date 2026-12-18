@@ -1,7 +1,7 @@
 "use client";
 
-import { ImagePlus, Pencil, UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, ImagePlus, Images, Pencil, UserRound } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -9,36 +9,50 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { comprimirFoto } from "@/lib/cliente";
-import type { Participante } from "@/lib/types";
+import { comprimirFoto, hora } from "@/lib/cliente";
+import { miniaturaFoto } from "@/lib/miniaturas";
+import type { Participante, SelfiePerfil } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type EdicaoFoto =
+  | { tipo: "arquivo"; blob: Blob; previa: string }
+  | { tipo: "selfie"; selfie: SelfiePerfil }
+  | { tipo: "remover" };
 
 export function EditarPerfil({
   perfil,
   avatarAtual,
+  selfies,
   salvar,
 }: {
   perfil: Participante;
   avatarAtual: string | null;
+  selfies: SelfiePerfil[];
   salvar: (dados: FormData) => Promise<void>;
 }) {
   const entradaFoto = useRef<HTMLInputElement>(null);
+  const galeriaId = useId();
   const [aberto, setAberto] = useState(false);
-  const [foto, setFoto] = useState<{ blob: Blob; previa: string } | null>(null);
-  const [removerFoto, setRemoverFoto] = useState(false);
+  const [galeriaAberta, setGaleriaAberta] = useState(false);
+  const [foto, setFoto] = useState<EdicaoFoto | null>(null);
   const [estado, setEstado] = useState<"pronto" | "processando" | "salvando">("pronto");
   const [erro, setErro] = useState("");
   const ocupado = estado !== "pronto";
-  const previa = foto?.previa ?? (removerFoto ? null : avatarAtual);
+  const selfieSelecionada = foto?.tipo === "selfie" ? foto.selfie : null;
+  const idSelecionado = foto ? selfieSelecionada?.copoId : perfil.fotoPerfilCopoId;
+  const fotoParaPrevia = selfieSelecionada?.foto ?? avatarAtual;
+  const previa = foto?.tipo === "arquivo" ? foto.previa
+    : foto?.tipo !== "remover" && fotoParaPrevia ? miniaturaFoto(fotoParaPrevia, "avatar") : null;
 
   useEffect(() => {
-    if (foto) return () => URL.revokeObjectURL(foto.previa);
+    if (foto?.tipo === "arquivo") return () => URL.revokeObjectURL(foto.previa);
   }, [foto]);
 
   function mudarAbertura(abrir: boolean) {
     if (ocupado) return;
     setErro("");
     setFoto(null);
-    setRemoverFoto(false);
+    setGaleriaAberta(false);
     setAberto(abrir);
   }
 
@@ -50,8 +64,8 @@ export function EditarPerfil({
     setErro("");
     try {
       const { blob } = await comprimirFoto(arquivo, 480);
-      setFoto({ blob, previa: URL.createObjectURL(blob) });
-      setRemoverFoto(false);
+      setFoto({ tipo: "arquivo", blob, previa: URL.createObjectURL(blob) });
+      setGaleriaAberta(false);
     } catch {
       setErro("Não foi possível abrir a foto. Escolha outra imagem.");
     } finally {
@@ -63,8 +77,9 @@ export function EditarPerfil({
     evento.preventDefault();
     if (ocupado) return;
     const dados = new FormData(evento.currentTarget);
-    if (foto) dados.set("foto", foto.blob, "perfil.jpg");
-    else if (removerFoto) dados.set("removerFoto", "1");
+    if (foto?.tipo === "arquivo") dados.set("foto", foto.blob, "perfil.jpg");
+    if (foto?.tipo === "selfie") dados.set("fotoPerfilCopoId", foto.selfie.copoId);
+    if (foto?.tipo === "remover") dados.set("removerFoto", "1");
     setEstado("salvando");
     setErro("");
     try {
@@ -96,18 +111,49 @@ export function EditarPerfil({
               <input ref={entradaFoto} type="file" accept="image/*" hidden onChange={escolherFoto} />
               <Button type="button" size="touch" variant="outline" disabled={ocupado} onClick={() => entradaFoto.current?.click()}>
                 {estado === "processando" ? <Spinner aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
-                {estado === "processando" ? "Preparando foto…" : "Escolher foto"}
+                {estado === "processando" ? "Preparando foto…" : "Enviar nova foto"}
               </Button>
-              {(foto || (perfil.fotoPerfil && !removerFoto)) && (
-                <Button type="button" size="touch" variant="ghost" disabled={ocupado} onClick={() => {
-                  if (!foto) setRemoverFoto(true);
-                  setFoto(null);
-                }}>
+              {selfies.length > 0 && (
+                <Button type="button" size="touch" variant="outline" disabled={ocupado}
+                  aria-expanded={galeriaAberta} aria-controls={galeriaId} onClick={() => setGaleriaAberta((atual) => !atual)}>
+                  <Images className="size-4" aria-hidden="true" /> Usar selfie enviada
+                </Button>
+              )}
+              {(foto || perfil.fotoPerfil || perfil.fotoPerfilCopoId) && (
+                <Button type="button" size="touch" variant="ghost" disabled={ocupado}
+                  onClick={() => setFoto(foto ? null : { tipo: "remover" })}>
                   {foto ? "Descartar seleção" : "Remover foto"}
                 </Button>
               )}
             </div>
           </div>
+          {selfies.length > 0 && (
+            <div id={galeriaId} hidden={!galeriaAberta} className="space-y-2">
+              <p className="text-sm font-medium">Suas selfies enviadas</p>
+              <ul aria-label="Suas selfies enviadas" className="grid grid-cols-3 gap-2 min-[380px]:grid-cols-4">
+                {galeriaAberta && selfies.map((selfie, indice) => {
+                  const selecionada = selfie.copoId === idSelecionado;
+                  return (
+                    <li key={selfie.copoId} className="min-w-0">
+                      <button type="button" disabled={ocupado} aria-pressed={selecionada}
+                        aria-label={`Usar selfie ${indice + 1}, enviada às ${hora(selfie.criadoEm)}`}
+                        onClick={() => { setFoto({ tipo: "selfie", selfie }); setErro(""); }}
+                        className={cn("relative block aspect-square w-full overflow-hidden rounded-lg bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          selecionada ? "ring-2 ring-primary" : "ring-1 ring-border")}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={miniaturaFoto(selfie.foto, "avatar")} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                        {selecionada && (
+                          <span className="absolute right-1 bottom-1 rounded-full bg-primary p-1 text-primary-foreground">
+                            <Check className="size-3.5" aria-hidden="true" />
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="perfil-nome">Nome</Label>
             <Input id="perfil-nome" name="nome" defaultValue={perfil.nome} minLength={2} maxLength={40} required disabled={ocupado} className="h-11 text-base md:text-base" />

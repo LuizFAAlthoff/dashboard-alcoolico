@@ -5,7 +5,9 @@ import { comErros } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos } from "@/lib/fotos";
-import { agendarNotificacao } from "@/lib/notificacoes";
+import { agendarNotificacao, avisarRetrospectiva } from "@/lib/notificacoes";
+
+export const maxDuration = 60;
 
 async function listar() {
   const [{ participantes, copos, mensagens }, ajustes] = await Promise.all([db.listarFeed(), db.ajustes()]);
@@ -68,6 +70,19 @@ async function _POST(req: Request) {
     }
     case "liberarReserva":
       return Response.json({ ajustes: await db.salvarAjustes({ reservaLiberada: true }) });
+    case "encerrarFesta": {
+      if (body.confirmacao !== "ENCERRAR FESTA") {
+        return Response.json({ erro: "Digite ENCERRAR FESTA para confirmar." }, { status: 400 });
+      }
+      const { encerradaEm, novo } = await db.encerrarFesta();
+      const envio = novo ? await avisarRetrospectiva(encerradaEm) : null;
+      return Response.json({ encerradaEm, envio });
+    }
+    case "avisarRetrospectiva": {
+      const { encerradaEm } = await db.ajustes();
+      if (!encerradaEm) return Response.json({ erro: "Encerre a festa para liberar a retrospectiva." }, { status: 409 });
+      return Response.json({ envio: await avisarRetrospectiva(encerradaEm) });
+    }
     case "corrigirCopo": {
       const { id, volumeMl, fotoOculta } = body;
       if (typeof id !== "string" || !id || (volumeMl === undefined && fotoOculta === undefined)) {

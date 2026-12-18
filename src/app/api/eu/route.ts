@@ -1,9 +1,9 @@
 import { perfilEhAdmin } from "@/lib/acesso-admin";
 import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
-import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
-import { calcularDashboard, chaveArea, selfiePublica } from "@/lib/stats";
-import type { Participante } from "@/lib/types";
+import { apagarFotos, salvarFoto } from "@/lib/fotos";
+import { calcularDashboard, chaveArea, fotoPerfilPublica, selfiePublica } from "@/lib/stats";
+import type { Participante, SelfiePerfil } from "@/lib/types";
 
 async function responderPerfil(eu: Participante) {
   const [{ participantes, copos }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
@@ -18,18 +18,25 @@ async function responderPerfil(eu: Participante) {
   const posicaoArea = idxArea >= 0 ? idxArea + 1 : null;
 
   const meus = copos.filter((c) => c.participanteId === eu.id);
+  const selfieDoPerfil = eu.fotoPerfilCopoId ? meus.find((c) => c.id === eu.fotoPerfilCopoId) : undefined;
+  const selfies: SelfiePerfil[] = meus.flatMap((c) => {
+    const foto = selfiePublica(c);
+    return foto ? [{ copoId: c.id, foto, criadoEm: c.criadoEm }] : [];
+  });
   return Response.json(
     {
-      participante: { ...eu, fotoPerfil: fotoUrl(eu.fotoPerfil ?? null) },
+      participante: { ...eu, fotoPerfil: fotoPerfilPublica(eu, selfieDoPerfil) },
       administrador: perfilEhAdmin(eu.id),
       copos: meus.length,
       copoMl: ajustes.copoMl,
+      encerradaEm: ajustes.encerradaEm,
       litros: minhaLinha?.litros ?? 0,
       posicao,
       posicaoArea,
       totalAreas: areasComCopos.length,
       ultimoCopo: meus.at(-1)?.criadoEm ?? null,
-      fotos: meus.map(selfiePublica).filter((foto): foto is string => foto !== null).slice(-6),
+      fotos: selfies.slice(-6).map(({ foto }) => foto),
+      selfiesPerfil: selfies.reverse(),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -62,7 +69,14 @@ async function _PATCH(req: Request) {
   if (area.length < 2) return Response.json({ erro: "Informe sua equipe ou área." }, { status: 400 });
 
   const arquivo = form?.get("foto");
-  let fotoPerfil: string | null | undefined = form?.get("removerFoto") === "1" ? null : undefined;
+  const copoSelecionado = form?.get("fotoPerfilCopoId");
+  const removerFoto = form?.get("removerFoto") === "1";
+  if (copoSelecionado != null && (
+    typeof copoSelecionado !== "string" || !copoSelecionado || copoSelecionado.length > 128 || arquivo != null || removerFoto
+  )) {
+    return Response.json({ erro: "Escolha uma selfie ou envie uma nova foto." }, { status: 400 });
+  }
+  let fotoPerfil: string | null | undefined = removerFoto ? null : undefined;
   if (arquivo != null) {
     if (!(arquivo instanceof Blob) || arquivo.type !== "image/jpeg" || arquivo.size < 4) {
       return Response.json({ erro: "Escolha uma foto válida." }, { status: 400 });
@@ -77,7 +91,7 @@ async function _PATCH(req: Request) {
 
   let resultado: Awaited<ReturnType<typeof db.atualizarPerfil>>;
   try {
-    resultado = await db.atualizarPerfil(eu.id, { nome, area, fotoPerfil });
+    resultado = await db.atualizarPerfil(eu.id, { nome, area, fotoPerfil, fotoPerfilCopoId: copoSelecionado ?? undefined });
   } catch (erro) {
     if (fotoPerfil) {
       // Se a confirmação da gravação se perdeu, confira a referência antes de remover o arquivo.
@@ -88,6 +102,9 @@ async function _PATCH(req: Request) {
   }
   if (typeof resultado === "string") {
     if (fotoPerfil) await descartarFoto(fotoPerfil);
+    if (resultado === "selfieIndisponivel") {
+      return Response.json({ erro: "Essa selfie está indisponível. Escolha outra foto." }, { status: 404 });
+    }
     return resultado === "conflito"
       ? Response.json({ erro: "Já existe um perfil com esse nome e equipe." }, { status: 409 })
       : Response.json({ erro: "Entre na festa para editar seu perfil." }, { status: 401 });

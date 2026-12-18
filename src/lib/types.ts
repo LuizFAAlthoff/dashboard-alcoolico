@@ -3,10 +3,17 @@ export type Participante = {
   nome: string;
   area: string;
   fotoPerfil?: string | null;
+  fotoPerfilCopoId?: string | null;
   criadoEm: string; // ISO
 };
 
 export type ParticipanteComToken = Participante & { token: string };
+
+export type SelfiePerfil = {
+  copoId: string;
+  foto: string;
+  criadoEm: string;
+};
 
 export type InscricaoPush = {
   participanteId: string;
@@ -28,6 +35,7 @@ export type Ajustes = {
   copoMl: number;
   estoqueLitros: number;
   reservaLiberada: boolean;
+  encerradaEm?: string;
 };
 
 export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino";
