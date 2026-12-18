@@ -10,21 +10,23 @@ const baseUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
   : process.env.VERCEL_URL
     ? `https://${process.env.VERCEL_URL}`
     : "http://127.0.0.1:3000";
+const descricao = "Registre seu copo com uma selfie e acompanhe o ranking da festa ao vivo.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
   title: "CHOPP BI — Business Intelligence da Confraternização",
-  description: "Acompanhe o consumo ao vivo, poste sua selfie e entre no ranking da confraternização.",
+  description: descricao,
   openGraph: {
     title: "CHOPP BI",
-    description: "Acompanhe o consumo ao vivo, poste sua selfie e entre no ranking da confraternização.",
+    description: descricao,
+    url: "/",
     locale: "pt_BR",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
     title: "CHOPP BI",
-    description: "Acompanhe o consumo ao vivo, poste sua selfie e entre no ranking da confraternização.",
+    description: descricao,
   },
   appleWebApp: {
     capable: true,
