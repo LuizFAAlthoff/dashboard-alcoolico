@@ -1,4 +1,4 @@
-import { comErros } from "@/lib/api";
+import { comAcessoEvento } from "@/lib/api";
 import { lerFoto } from "@/lib/fotos";
 
 async function _GET(_req: Request, ctx: RouteContext<"/api/fotos/[...chave]">) {
@@ -8,10 +8,9 @@ async function _GET(_req: Request, ctx: RouteContext<"/api/fotos/[...chave]">) {
   return new Response(dados, {
     headers: {
       "Content-Type": "image/jpeg",
-      // a chave é única e a foto nunca muda: pode guardar no navegador
-      "Cache-Control": "private, max-age=31536000, immutable",
+      "Cache-Control": "private, no-store",
     },
   });
 }
 
-export const GET = comErros(_GET);
+export const GET = comAcessoEvento(_GET);

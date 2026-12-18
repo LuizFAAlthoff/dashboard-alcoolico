@@ -2,8 +2,8 @@
 
 import { Camera, CircleAlert, Maximize2, Minimize2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Area, AreaChart, AreaRevealShape, CartesianGrid, matchByDataKey, XAxis, YAxis, type AreaRevealShapeProps } from "recharts";
 import { BarraInferior } from "@/components/BarraInferior";
 import { LinkBotaoChopp } from "@/components/BotaoChopp";
 import {
@@ -26,11 +26,13 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
+import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +40,7 @@ const ATUALIZAR_MS = 5000;
 const LIMITE_RANKING_MOBILE = 5;
 const LIMITE_RANKING_DESKTOP = 7;
 const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
+const acompanharHorario = matchByDataKey("t");
 
 type EuResumo = {
   participante: { id: string; nome: string; area: string };
@@ -58,6 +61,7 @@ export default function Painel() {
   const [dados, setDados] = useState<Dashboard | null>(null);
   const [eu, setEu] = useState<EuResumo | null>(null);
   const [offline, setOffline] = useState(false);
+  const [semConvite, setSemConvite] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [modoTelao, setModoTelao] = useState(false);
   const fullscreenAtivo = useRef(false);
@@ -66,9 +70,20 @@ export default function Painel() {
   useEffect(() => {
     const controle = new AbortController();
     let intervalo: ReturnType<typeof setTimeout>;
+    let buscando = false;
+    let bloqueado = false;
     async function buscar() {
+      if (document.hidden || buscando || bloqueado || controle.signal.aborted) return;
+      buscando = true;
       try {
         const resposta = await fetch("/api/dashboard", { cache: "no-store", signal: controle.signal });
+        if (resposta.status === 403) {
+          bloqueado = true;
+          setSemConvite(true);
+          setDados(null);
+          setOffline(false);
+          return;
+        }
         const painel = await lerResposta<Dashboard>(resposta);
         const tokenAtual = lerToken();
         let meuResumo: EuResumo | null = null;
@@ -83,20 +98,35 @@ export default function Painel() {
           }
         }
         if (!controle.signal.aborted) {
-          setDados(painel);
+          setDados((anterior) => {
+            const serie = anterior?.serie;
+            const semMudanca = serie?.length === painel.serie.length && serie.every((ponto, indice) => {
+              const novo = painel.serie[indice];
+              return ponto.t === novo.t && ponto.acumulado === novo.acumulado && ponto.litros === novo.litros && ponto.copos === novo.copos;
+            });
+            return { ...painel, serie: semMudanca && serie ? serie : painel.serie };
+          });
           setEu(meuResumo);
           setOffline(false);
+          setSemConvite(false);
         }
       } catch {
         if (!controle.signal.aborted) setOffline(true);
       } finally {
-        if (!controle.signal.aborted) intervalo = setTimeout(buscar, ATUALIZAR_MS);
+        buscando = false;
+        if (!controle.signal.aborted && !document.hidden && !bloqueado) intervalo = setTimeout(buscar, ATUALIZAR_MS);
       }
     }
+    function aoMudarVisibilidade() {
+      clearTimeout(intervalo);
+      void buscar();
+    }
+    document.addEventListener("visibilitychange", aoMudarVisibilidade);
     void buscar();
     return () => {
       controle.abort();
       clearTimeout(intervalo);
+      document.removeEventListener("visibilitychange", aoMudarVisibilidade);
     };
   }, [tentativa, token]);
 
@@ -175,7 +205,7 @@ export default function Painel() {
                 )}
               >
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
+                {semConvite ? "Acesso pelo convite" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
               </span>
               {dados && (
                 <time className="tabular-nums" dateTime={dados.agora}>
@@ -188,6 +218,22 @@ export default function Painel() {
 
         <div className="flex w-full flex-wrap items-center justify-between gap-2 lg:w-auto lg:justify-end lg:gap-3">
           {!modoTelao && <NavegacaoEvento atual="painel" />}
+          {modoTelao && dados && (
+            <div className="flex items-center gap-2">
+              <span className="max-w-28 text-right text-sm font-medium">Escaneie para entrar</span>
+              <Dialog>
+                <DialogTrigger aria-label="Ampliar QR Code do convite" className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/api/evento/qr" width={80} height={80} alt="QR Code do convite da festa" className="rounded-md bg-white" />
+                </DialogTrigger>
+                <DialogContent closeLabel="Fechar QR Code" className="sm:max-w-md">
+                  <DialogTitle>Escaneie para entrar na festa</DialogTitle>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/api/evento/qr" width={384} height={384} alt="QR Code ampliado do convite" className="aspect-square w-full rounded-lg bg-white" />
+                </DialogContent>
+              </Dialog>
+            </div>
+          )}
           {token && !modoTelao && (
             <div className="hidden lg:block">
               <LinkBotaoChopp
@@ -219,11 +265,11 @@ export default function Painel() {
         </div>
       </header>
 
-      {/* Faixa rápida "Sua posição" para quem está logado */}
+      {/* Faixa "Sua posição" no desktop */}
       {eu && !modoTelao && (
         <Link
           href="/perfil"
-          className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.08] px-3.5 py-2 text-sm transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="hidden min-h-11 items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.08] px-3.5 py-2 text-sm transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:flex"
         >
           <span className="min-w-0 truncate">
             <strong className="font-semibold text-foreground">Você ({eu.participante.nome}):</strong>{" "}
@@ -236,8 +282,14 @@ export default function Painel() {
         </Link>
       )}
 
-      {dados ? (
-        <div className="grid min-w-0 gap-3 xl:grid-cols-6 xl:gap-3.5">
+      {semConvite ? (
+        <Alert>
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Acesse pelo convite</AlertTitle>
+          <AlertDescription>Abra o link enviado pela organização para ver o painel.</AlertDescription>
+        </Alert>
+      ) : dados ? (
+        <div className="grid min-w-0 gap-3 xl:grid-cols-7 xl:gap-3.5">
           {/* KPIs principais: no topo em todas as larguras */}
           <section
             aria-label="Resumo de consumo"
@@ -246,13 +298,13 @@ export default function Painel() {
             <Metrica
               titulo="Copos registrados"
               valor={num(dados.kpis.copos)}
-              icone={<IconeCopos className="size-9 sm:size-10" />}
+              icone={<IconeCopos />}
             />
             <Metrica
               titulo="Litros consumidos"
               valor={num(dados.kpis.litros, 1)}
               unidade="L"
-              icone={<IconeLitros className="size-9 sm:size-10" />}
+              icone={<IconeLitros />}
             />
           </section>
 
@@ -263,26 +315,18 @@ export default function Painel() {
             className="order-3 border border-border bg-gradient-to-b from-white/[0.025] to-transparent ring-0 [--card-spacing:--spacing(3.5)] md:hidden"
           >
             <CardContent className="grid grid-cols-2 gap-x-4 gap-y-3">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-xs text-muted-foreground">Ritmo atual</p>
-                  <span aria-hidden="true" className="shrink-0">
-                    <IconeRitmo className="size-6" />
-                  </span>
-                </div>
+              <div className="relative isolate min-w-0 space-y-0.5 overflow-hidden">
+                <IlustracaoMetrica icone={<IconeRitmo />} compacta />
+                <p className="text-xs text-muted-foreground">Ritmo atual</p>
                 <p className="text-xl/7 font-semibold tabular-nums">
                   {num(dados.kpis.ritmoHora)}{" "}
                   <span className="text-xs font-normal text-muted-foreground">copos/h</span>
                 </p>
                 <p className="text-[11px] text-muted-foreground">última hora</p>
               </div>
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-xs text-muted-foreground">Média por bebedor</p>
-                  <span aria-hidden="true" className="shrink-0">
-                    <IconeMedia className="size-6" />
-                  </span>
-                </div>
+              <div className="relative isolate min-w-0 space-y-0.5 overflow-hidden">
+                <IlustracaoMetrica icone={<IconeMedia />} compacta />
+                <p className="text-xs text-muted-foreground">Média por bebedor</p>
                 <p className="text-xl/7 font-semibold tabular-nums">
                   {num(dados.kpis.mediaPorPessoa, 1)}{" "}
                   <span className="text-xs font-normal text-muted-foreground">copos</span>
@@ -291,32 +335,20 @@ export default function Painel() {
                   {num(dados.kpis.bebedores)} com registro
                 </p>
               </div>
-              <div className="min-w-0 space-y-0.5 border-t border-border/70 pt-2.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-xs text-muted-foreground">Participantes</p>
-                  <span aria-hidden="true" className="shrink-0">
-                    <IconeParticipantes className="size-6" />
-                  </span>
-                </div>
+              <div className="relative isolate min-w-0 space-y-0.5 overflow-hidden border-t border-border/70 pt-2.5">
+                <IlustracaoMetrica icone={<IconeParticipantes />} compacta />
+                <p className="text-xs text-muted-foreground">Participantes</p>
                 <p className="text-xl/7 font-semibold tabular-nums">{num(dados.kpis.participantes)}</p>
                 <p className="text-[11px] text-muted-foreground tabular-nums">
                   {num(dados.kpis.ativos)} {dados.kpis.ativos === 1 ? "ativo" : "ativos"} na hora
                 </p>
               </div>
-              <div className="min-w-0 space-y-1 border-t border-border/70 pt-2.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-xs text-muted-foreground">Previsão de fim do estoque</p>
-                  <span aria-hidden="true" className="shrink-0">
-                    {estoqueCritico ? (
-                      <IconeUltimaRodada className="size-6" />
-                    ) : (
-                      <IconeEstoque className="size-6" />
-                    )}
-                  </span>
-                </div>
+              <div className="relative isolate min-w-0 space-y-1 overflow-hidden border-t border-border/70 pt-2.5">
+                <IlustracaoMetrica icone={estoqueCritico ? <IconeUltimaRodada className="opacity-65" /> : <IconeEstoque className="opacity-65" />} compacta />
+                <p className="text-xs text-muted-foreground">Previsão de fim do estoque</p>
                 <p
                   className={cn(
-                    "text-lg/6 font-semibold whitespace-nowrap tabular-nums",
+                    "text-lg/6 font-semibold tabular-nums",
                     dados.kpis.estoqueRestanteL <= 0 ? "text-error" : "text-foreground",
                   )}
                 >
@@ -334,30 +366,30 @@ export default function Painel() {
             </CardContent>
           </Card>
 
-          {/* KPIs complementares em md+ e telão xl+: 4 cards dedicados */}
+          {/* No desktop, a previsão ocupa duas colunas na faixa de indicadores. */}
           <section
             aria-label="Ritmo, participantes e estoque"
-            className="order-3 hidden min-w-0 grid-cols-4 gap-3 md:grid xl:order-2 xl:col-span-4"
+            className="order-3 hidden min-w-0 grid-cols-4 gap-3 md:grid lg:order-2 lg:grid-cols-5 xl:col-span-5"
           >
             <Metrica
               titulo="Ritmo atual"
               valor={num(dados.kpis.ritmoHora)}
               unidade="copos/h"
               detalhe="última hora"
-              icone={<IconeRitmo className="size-9 sm:size-10" />}
+              icone={<IconeRitmo />}
             />
             <Metrica
               titulo="Média por bebedor"
               valor={num(dados.kpis.mediaPorPessoa, 1)}
               unidade="copos"
               detalhe={`${num(dados.kpis.bebedores)} com registro`}
-              icone={<IconeMedia className="size-9 sm:size-10" />}
+              icone={<IconeMedia />}
             />
             <Metrica
               titulo="Participantes"
               valor={num(dados.kpis.participantes)}
               detalhe={`${num(dados.kpis.ativos)} ${dados.kpis.ativos === 1 ? "ativo na última hora" : "ativos na última hora"}`}
-              icone={<IconeParticipantes className="size-9 sm:size-10" />}
+              icone={<IconeParticipantes />}
             />
             <CardEstoque
               kpis={dados.kpis}
@@ -368,7 +400,7 @@ export default function Painel() {
           </section>
 
           {/* Corpo principal: no mobile vem logo após os 2 KPIs principais (order-2); no xl+ ocupa a área central */}
-          <div className="order-2 grid min-w-0 gap-3 xl:order-3 xl:col-span-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
+          <div className="order-2 grid min-w-0 gap-3 lg:order-3 xl:col-span-7 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
             <div className="grid min-w-0 content-start gap-3 xl:gap-4">
               <Grafico dados={dados} />
 
@@ -468,13 +500,13 @@ export default function Painel() {
         </Alert>
       ) : (
         <div role="status" aria-label="Carregando painel" className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-7">
             <Skeleton className="h-24 motion-reduce:animate-none" />
             <Skeleton className="h-24 motion-reduce:animate-none" />
             <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
             <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
             <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
-            <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
+            <Skeleton className="hidden h-24 motion-reduce:animate-none xl:col-span-2 xl:block" />
           </div>
           <Skeleton className="h-72 motion-reduce:animate-none" />
         </div>
@@ -482,6 +514,22 @@ export default function Painel() {
 
       {!modoTelao && <BarraInferior atual="painel" />}
     </main>
+  );
+}
+
+const classeCardMetrica = "relative isolate min-h-24 min-w-0 justify-between gap-1 overflow-hidden border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:min-h-28 sm:[--card-spacing:--spacing(3.5)] xl:min-h-32";
+
+function IlustracaoMetrica({ icone, compacta = false }: { icone: ReactNode; compacta?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-y-1 right-0 -z-10 w-3/5 select-none [mask-image:linear-gradient(125deg,transparent,black_60%)] lg:[mask-image:linear-gradient(to_right,transparent,black_38%)] [&_img]:size-full [&_img]:object-right",
+        compacta ? "max-w-20 opacity-30" : "max-w-40 opacity-40 lg:right-1 lg:opacity-55",
+      )}
+    >
+      {icone}
+    </span>
   );
 }
 
@@ -499,12 +547,10 @@ function Metrica({
   icone: ReactNode;
 }) {
   return (
-    <Card className="relative min-w-0 justify-between gap-1 border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:[--card-spacing:--spacing(3.5)]">
-      <CardHeader className="flex items-start justify-between gap-2">
+    <Card className={classeCardMetrica}>
+      <IlustracaoMetrica icone={icone} />
+      <CardHeader>
         <p className="text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm">{titulo}</p>
-        <span className="hidden shrink-0 min-[360px]:inline-flex" aria-hidden="true">
-          {icone}
-        </span>
       </CardHeader>
       <CardContent className="space-y-0.5">
         <div className="flex flex-wrap items-baseline gap-x-1.5 text-2xl/8 font-semibold tracking-tight tabular-nums sm:text-3xl/9">
@@ -528,53 +574,111 @@ function CardEstoque({
   percentual: number;
   critico: boolean;
 }) {
-  const previsao = calcularPrevisaoEstoque(kpis, agora);
+  const esgotado = kpis.estoqueRestanteL <= 0;
+  const fimPrevisto = esgotado ? null : kpis.fimPrevisto;
+  const fim = fimPrevisto ? new Date(fimPrevisto) : null;
+  const dataPrevista = fim && fim.toDateString() !== new Date(agora).toDateString()
+    ? fim.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
+    : null;
 
   return (
     <Card
       role="region"
       aria-labelledby="estoque"
-      className="min-w-0 justify-between gap-1.5 border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:[--card-spacing:--spacing(3.5)]"
+      className={cn(
+        classeCardMetrica,
+        "lg:col-span-2 lg:gap-2 lg:from-primary/[0.13] lg:to-primary/[0.025]",
+        critico
+          ? "lg:border-error/55 lg:from-error/[0.12] lg:to-error/[0.025]"
+          : "lg:border-primary/55",
+      )}
     >
-      <CardHeader className="flex items-start justify-between gap-2">
-        <h2 id="estoque" className="text-[0.8125rem] leading-4 font-normal text-muted-foreground sm:text-sm">
+      <IlustracaoMetrica icone={critico ? <IconeUltimaRodada className="opacity-65" /> : <IconeEstoque className="opacity-65" />} />
+      <CardHeader>
+        <h2 id="estoque" className={cn(
+          "text-sm leading-4 text-muted-foreground lg:font-semibold",
+          critico ? "lg:text-error" : "lg:text-primary",
+        )}>
           Previsão de fim do estoque
         </h2>
-        <span className="hidden shrink-0 min-[360px]:inline-flex" aria-hidden="true">
-          {critico ? (
-            <IconeUltimaRodada className="size-9 sm:size-10" />
-          ) : (
-            <IconeEstoque className="size-9 sm:size-10" />
-          )}
-        </span>
       </CardHeader>
-      <CardContent className="space-y-1.5">
-        <p
-          className={cn(
-            "text-xl/7 font-semibold tracking-tight whitespace-nowrap tabular-nums sm:text-2xl/8 2xl:text-3xl/9",
-            kpis.estoqueRestanteL <= 0 ? "text-error" : "text-foreground",
-          )}
-        >
-          {kpis.fimPrevisto && kpis.estoqueRestanteL > 0 ? (
-            <time dateTime={kpis.fimPrevisto}>{previsao}</time>
-          ) : (
-            previsao
-          )}
-        </p>
-        <Progress
-          value={percentual}
-          aria-label="Percentual do estoque restante"
-          className="[&_[data-slot=progress-indicator]]:transition-none [&_[data-slot=progress-track]]:h-1.5"
-        />
-        <p className="text-xs text-muted-foreground tabular-nums">
-          {num(kpis.estoqueRestanteL, 1)} de {num(kpis.estoqueLitros)} L restantes
-        </p>
+      <CardContent className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-end lg:gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className={cn(
+            "font-semibold tracking-tight tabular-nums",
+            fimPrevisto ? "text-2xl/8 lg:text-4xl/10 2xl:text-5xl/12" : "text-xl/7 lg:text-2xl/8 2xl:text-3xl/9",
+            esgotado && "text-error",
+          )}>
+            {fimPrevisto ? (
+              <time dateTime={fimPrevisto} className="flex flex-wrap items-baseline gap-x-2">
+                {hora(fimPrevisto)}
+                {dataPrevista && <span className="text-sm font-medium text-muted-foreground">{dataPrevista}</span>}
+              </time>
+            ) : esgotado ? "Esgotado" : "Sem previsão"}
+          </p>
+          {fimPrevisto && <p className="text-xs text-muted-foreground">Ritmo dos últimos {JANELA_RITMO_MIN} min</p>}
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <p className={cn("text-xs font-medium text-muted-foreground", critico && !esgotado && "text-error")}>
+            {critico && !esgotado ? "Estoque baixo" : "Estoque restante"}
+          </p>
+          <p className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+            <strong className="text-lg/5 font-semibold lg:text-2xl/6">{num(kpis.estoqueRestanteL, 1)} L</strong>
+            <span className="text-xs text-muted-foreground">de {num(kpis.estoqueLitros)} L</span>
+          </p>
+          <Progress
+            value={percentual}
+            aria-label="Percentual do estoque restante"
+            className={cn(
+              "[&_[data-slot=progress-indicator]]:transition-none [&_[data-slot=progress-track]]:h-1.5 lg:[&_[data-slot=progress-track]]:h-2",
+              critico && "[&_[data-slot=progress-indicator]]:bg-error",
+            )}
+          />
+        </div>
       </CardContent>
     </Card>
   );
 }
 
+function AreaCerveja(props: AreaRevealShapeProps) {
+  const id = useId();
+  const chopp = `${id}-chopp`;
+  const bolhas = `${id}-bolhas`;
+  return (
+    <>
+      <defs>
+        <linearGradient id={chopp} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#ffc750" stopOpacity={0.77} />
+          <stop offset="44%" stopColor="#d98216" stopOpacity={0.56} />
+          <stop offset="100%" stopColor="#a24a09" stopOpacity={0.24} />
+        </linearGradient>
+        <pattern id={bolhas} width={88} height={76} patternUnits="userSpaceOnUse">
+          <g fill="none" stroke="#ffe4a3" strokeWidth={0.9}>
+            <circle cx={13} cy={23} r={2.2} opacity={0.4} />
+            <circle cx={28} cy={57} r={3} opacity={0.27} />
+            <circle cx={44} cy={14} r={1.4} opacity={0.54} />
+            <circle cx={63} cy={44} r={2.5} opacity={0.34} />
+            <circle cx={78} cy={65} r={1.6} opacity={0.43} />
+            <circle cx={80} cy={25} r={1.2} opacity={0.36} />
+          </g>
+        </pattern>
+      </defs>
+      <AreaRevealShape {...props} fill={`url(#${chopp})`} fillOpacity={1} />
+      <g pointerEvents="none" aria-hidden="true">
+        <AreaRevealShape {...props} id={undefined} stroke="none" fill={`url(#${bolhas})`} fillOpacity={1} />
+      </g>
+    </>
+  );
+}
+
 function Grafico({ dados }: { dados: Dashboard }) {
+  const serie = dados.serie;
+  const pontos = useMemo(() => {
+    const primeiro = serie[0];
+    if (!primeiro) return serie;
+    const t = new Date(Date.parse(primeiro.t) - INTERVALO_SERIE_MIN * 60_000).toISOString();
+    return [{ t, copos: 0, acumulado: 0, litros: 0 }, ...serie];
+  }, [serie]);
   return (
     <Card
       role="region"
@@ -590,18 +694,12 @@ function Grafico({ dados }: { dados: Dashboard }) {
         </p>
       </CardHeader>
       <CardContent className="min-w-0 pl-2 sm:pl-3">
-        {dados.serie.length ? (
+        {pontos.length ? (
           <ChartContainer
             config={configuracaoGrafico}
-            className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-curve.recharts-area-curve]:drop-shadow-[0_0_6px_rgba(245,184,46,0.45)]"
+            className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-area-curve]:drop-shadow-[0_1px_4px_rgba(245,184,46,0.55)]"
           >
-            <AreaChart accessibilityLayer data={dados.serie} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="consumo-preenchimento" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--color-acumulado)" stopOpacity={0.44} />
-                  <stop offset="100%" stopColor="var(--color-acumulado)" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
+            <AreaChart accessibilityLayer data={pontos} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
               <XAxis
                 dataKey="t"
@@ -633,12 +731,15 @@ function Grafico({ dados }: { dados: Dashboard }) {
               <Area
                 type="monotone"
                 dataKey="acumulado"
-                stroke="var(--color-acumulado)"
-                strokeWidth={2.75}
-                fill="url(#consumo-preenchimento)"
-                dot={dados.serie.length === 1 ? { r: 4, fill: "var(--primary)" } : false}
-                isAnimationActive={false}
-                activeDot={{ r: 4, fill: "var(--primary)" }}
+                stroke="#fff1c7"
+                strokeWidth={3}
+                fill="var(--color-acumulado)"
+                shape={AreaCerveja}
+                dot={false}
+                isAnimationActive="auto"
+                animationDuration={380}
+                animationMatchBy={acompanharHorario}
+                activeDot={{ r: 4, fill: "#fff1c7", stroke: "var(--primary)" }}
               />
             </AreaChart>
           </ChartContainer>

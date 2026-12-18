@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { del, get, put } from "@vercel/blob";
+import { chaveEvento } from "./acesso-evento";
 
 /**
  * Armazenamento das selfies. Usa Vercel Blob (store PRIVADO) quando configurado;
@@ -10,7 +11,9 @@ import { del, get, put } from "@vercel/blob";
  * pela rota /api/fotos/<chave>.
  */
 export const usandoBlob = !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
-const dirLocal = path.join(process.cwd(), ".data", "fotos");
+const dirLocal = process.env.CHOPP_DATA_DIR
+  ? path.resolve(/* turbopackIgnore: true */ process.env.CHOPP_DATA_DIR, "fotos")
+  : path.join(process.cwd(), ".data", "fotos");
 
 /** Na Vercel o disco é somente leitura: sem Blob configurado, não há onde guardar as fotos. */
 export const fotosConfiguradas = usandoBlob || !process.env.VERCEL;
@@ -22,7 +25,7 @@ const chaveValida = (chave: string) => /^selfies\/[\w-]+\.jpg$/.test(chave);
 type Acesso = "private" | "public";
 let acessoBlob: Acesso | null = process.env.BLOB_ACCESS === "public" ? "public" : null;
 const ordemAcesso = (): Acesso[] =>
-  acessoBlob ? [acessoBlob, acessoBlob === "private" ? "public" : "private"] : ["private", "public"];
+  chaveEvento() ? ["private"] : acessoBlob ? [acessoBlob, acessoBlob === "private" ? "public" : "private"] : ["private", "public"];
 
 export async function salvarFoto(dados: Blob): Promise<string> {
   const chave = `selfies/${Date.now()}-${randomUUID()}.jpg`;

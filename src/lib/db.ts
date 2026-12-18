@@ -3,12 +3,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { neon } from "@neondatabase/serverless";
-import { DEFAULTS } from "./config";
+import { COOLDOWN_SEGUNDOS, DEFAULTS } from "./config";
 import { chaveArea, chaveNome } from "./stats";
 import type {
   Ajustes,
   AlvoReacao,
   Copo,
+  InscricaoPush,
   MensagemFeed,
   Participante,
   ParticipanteComToken,
@@ -20,12 +21,21 @@ import type {
  * Camada de dados. Usa Postgres (Neon) quando DATABASE_URL/POSTGRES_URL existe;
  * caso contrário grava num arquivo JSON local em .data/ (bom para desenvolvimento).
  */
+type EdicaoPerfil = Pick<Participante, "nome" | "area" | "fotoPerfil">;
+type ResultadoEdicao = "conflito" | "ausente" | { participante: Participante; fotoAnterior: string | null };
+
 interface Banco {
-  criarParticipante(nome: string, area: string): Promise<ParticipanteComToken>;
+  criarParticipante(nome: string, area: string, token?: string): Promise<ParticipanteComToken | null>;
   participantePorToken(token: string): Promise<Participante | null>;
   participantePorNomeArea(nome: string, area: string): Promise<ParticipanteComToken | null>;
+  atualizarPerfil(id: string, perfil: EdicaoPerfil): Promise<ResultadoEdicao>;
+  listarInscricoesPush(): Promise<InscricaoPush[]>;
+  salvarInscricaoPush(inscricao: InscricaoPush): Promise<void>;
+  apagarInscricaoPush(endpoint: string, participanteId: string, auth?: string): Promise<void>;
+  registrarLiderPush(somenteInicializar?: boolean): Promise<boolean>;
   ultimoCopo(participanteId: string): Promise<Copo | null>;
-  registrarCopo(participanteId: string, foto: string | null, legenda?: string | null): Promise<Copo>;
+  copoPorId(id: string): Promise<Copo | null>;
+  registrarCopo(copo: Pick<Copo, "id" | "participanteId" | "foto" | "legenda" | "volumeMl">): Promise<Copo | null>;
   tudo(): Promise<{ participantes: Participante[]; copos: Copo[] }>;
   listarFeed(): Promise<{
     participantes: Participante[];
@@ -50,6 +60,7 @@ interface Banco {
 }
 
 const novoToken = () => randomBytes(24).toString("base64url");
+const identidade = (nome: string, area: string) => JSON.stringify([chaveNome(nome), chaveArea(area)]);
 
 // ---------------------------------------------------------------- Postgres
 
@@ -66,6 +77,9 @@ function bancoPostgres(url: string): Banco {
         area TEXT NOT NULL,
         criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
+      await sql`ALTER TABLE participantes ADD COLUMN IF NOT EXISTS identidade TEXT`;
+      await sql`ALTER TABLE participantes ADD COLUMN IF NOT EXISTS foto_perfil TEXT`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS participantes_identidade ON participantes(identidade)`;
       await sql`CREATE TABLE IF NOT EXISTS copos (
         id TEXT PRIMARY KEY,
         participante_id TEXT NOT NULL REFERENCES participantes(id) ON DELETE CASCADE,
@@ -74,6 +88,7 @@ function bancoPostgres(url: string): Banco {
         criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
       await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS legenda TEXT`;
+      await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS volume_ml DOUBLE PRECISION`;
       await sql`CREATE INDEX IF NOT EXISTS copos_participante ON copos(participante_id, criado_em)`;
       await sql`CREATE TABLE IF NOT EXISTS mensagens_feed (
         id TEXT PRIMARY KEY,
@@ -94,17 +109,24 @@ function bancoPostgres(url: string): Banco {
       )`;
       await sql`CREATE INDEX IF NOT EXISTS reacoes_alvo ON reacoes(alvo_tipo, alvo_id)`;
       await sql`CREATE TABLE IF NOT EXISTS ajustes (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)`;
+      await sql`CREATE TABLE IF NOT EXISTS inscricoes_push (
+        endpoint TEXT PRIMARY KEY,
+        participante_id TEXT NOT NULL REFERENCES participantes(id) ON DELETE CASCADE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL
+      )`;
     })().catch((e) => {
       pronto = null;
       throw e;
     }));
 
-  type LinhaP = { id: string; nome: string; area: string; criado_em: string | Date };
+  type LinhaP = { id: string; nome: string; area: string; criado_em: string | Date; foto_perfil?: string | null };
   type LinhaC = {
     id: string;
     participante_id: string;
     foto: string | null;
     legenda?: string | null;
+    volume_ml?: number | null;
     criado_em: string | Date;
   };
   type LinhaM = {
@@ -123,12 +145,15 @@ function bancoPostgres(url: string): Banco {
     criado_em: string | Date;
   };
   const iso = (d: string | Date) => new Date(d).toISOString();
-  const toP = (r: LinhaP): Participante => ({ id: r.id, nome: r.nome, area: r.area, criadoEm: iso(r.criado_em) });
+  const toP = (r: LinhaP): Participante => ({
+    id: r.id, nome: r.nome, area: r.area, criadoEm: iso(r.criado_em), fotoPerfil: r.foto_perfil ?? null,
+  });
   const toC = (r: LinhaC): Copo => ({
     id: r.id,
     participanteId: r.participante_id,
     foto: r.foto,
     legenda: r.legenda ?? null,
+    volumeMl: r.volume_ml ?? null,
     criadoEm: iso(r.criado_em),
   });
   const toM = (r: LinhaM): MensagemFeed => ({
@@ -148,17 +173,17 @@ function bancoPostgres(url: string): Banco {
   });
 
   return {
-    async criarParticipante(nome, area) {
+    async criarParticipante(nome, area, token = novoToken()) {
       await migrar();
       const id = randomUUID();
-      const token = novoToken();
-      const rows = (await sql`INSERT INTO participantes (id, token, nome, area)
-        VALUES (${id}, ${token}, ${nome}, ${area}) RETURNING id, nome, area, criado_em`) as LinhaP[];
-      return { ...toP(rows[0]), token };
+      const rows = (await sql`INSERT INTO participantes (id, token, nome, area, identidade)
+        VALUES (${id}, ${token}, ${nome}, ${area}, ${identidade(nome, area)})
+        ON CONFLICT DO NOTHING RETURNING id, nome, area, criado_em`) as LinhaP[];
+      return rows[0] ? { ...toP(rows[0]), token } : null;
     },
     async participantePorToken(token) {
       await migrar();
-      const rows = (await sql`SELECT id, nome, area, criado_em FROM participantes WHERE token = ${token}`) as LinhaP[];
+      const rows = (await sql`SELECT id, nome, area, criado_em, foto_perfil FROM participantes WHERE token = ${token}`) as LinhaP[];
       return rows[0] ? toP(rows[0]) : null;
     },
     async participantePorNomeArea(nome, area) {
@@ -169,22 +194,98 @@ function bancoPostgres(url: string): Banco {
       const match = rows.find((r) => chaveNome(r.nome) === alvoNome && chaveArea(r.area) === alvoArea);
       return match ? { ...toP(match), token: match.token } : null;
     },
+    async atualizarPerfil(id, { nome, area, fotoPerfil }) {
+      await migrar();
+      const chave = identidade(nome, area);
+      // Os cadastros feitos antes do índice ainda podem ter a identidade nula.
+      const legados = (await sql`SELECT id, nome, area FROM participantes WHERE identidade IS NULL AND id <> ${id}`) as LinhaP[];
+      if (legados.some((p) => identidade(p.nome, p.area) === chave)) return "conflito";
+      try {
+        const [anteriores, atualizados] = await sql.transaction([
+          sql`SELECT foto_perfil FROM participantes WHERE id = ${id} FOR UPDATE`,
+          sql`UPDATE participantes SET nome = ${nome}, area = ${area}, identidade = ${chave},
+            foto_perfil = CASE WHEN ${fotoPerfil !== undefined} THEN ${fotoPerfil ?? null} ELSE foto_perfil END
+            WHERE id = ${id} RETURNING id, nome, area, criado_em, foto_perfil`,
+        ]);
+        const atualizado = (atualizados as LinhaP[])[0];
+        if (!atualizado) return "ausente";
+        const anterior = (anteriores as { foto_perfil: string | null }[])[0];
+        return { participante: toP(atualizado), fotoAnterior: anterior?.foto_perfil ?? null };
+      } catch (erro) {
+        if ((erro as { code?: string }).code === "23505") return "conflito";
+        throw erro;
+      }
+    },
     async ultimoCopo(participanteId) {
       await migrar();
       const rows = (await sql`SELECT * FROM copos WHERE participante_id = ${participanteId}
         ORDER BY criado_em DESC LIMIT 1`) as LinhaC[];
       return rows[0] ? toC(rows[0]) : null;
     },
-    async registrarCopo(participanteId, foto, legenda = null) {
+    async listarInscricoesPush() {
       await migrar();
-      const rows = (await sql`INSERT INTO copos (id, participante_id, foto, legenda)
-        VALUES (${randomUUID()}, ${participanteId}, ${foto}, ${legenda}) RETURNING *`) as LinhaC[];
-      return toC(rows[0]);
+      const linhas = (await sql`SELECT endpoint, participante_id, p256dh, auth FROM inscricoes_push`) as {
+        endpoint: string; participante_id: string; p256dh: string; auth: string;
+      }[];
+      return linhas.map((r) => ({
+        endpoint: r.endpoint, participanteId: r.participante_id, keys: { p256dh: r.p256dh, auth: r.auth },
+      }));
+    },
+    async salvarInscricaoPush({ endpoint, participanteId, keys }) {
+      await migrar();
+      await sql`INSERT INTO inscricoes_push (endpoint, participante_id, p256dh, auth)
+        VALUES (${endpoint}, ${participanteId}, ${keys.p256dh}, ${keys.auth})
+        ON CONFLICT (endpoint) DO UPDATE
+        SET participante_id = EXCLUDED.participante_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`;
+    },
+    async apagarInscricaoPush(endpoint, participanteId, auth) {
+      await migrar();
+      await sql`DELETE FROM inscricoes_push WHERE endpoint = ${endpoint} AND participante_id = ${participanteId}
+        AND (${auth ?? null}::text IS NULL OR auth = ${auth ?? null})`;
+    },
+    async registrarLiderPush(somenteInicializar = false) {
+      await migrar();
+      const [, gravados] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock(1697062191)`,
+        sql`INSERT INTO ajustes (chave, valor)
+          SELECT 'liderPush', COALESCE((
+            SELECT p.id FROM participantes p JOIN copos c ON c.participante_id = p.id
+            GROUP BY p.id, p.nome
+            ORDER BY count(*) DESC, date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
+            LIMIT 1
+          ), '')
+          ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor
+          WHERE NOT ${somenteInicializar}::boolean AND ajustes.valor <> EXCLUDED.valor
+          RETURNING valor`,
+      ]);
+      return !somenteInicializar && gravados.length > 0;
+    },
+    async copoPorId(id) {
+      await migrar();
+      const rows = (await sql`SELECT * FROM copos WHERE id = ${id}`) as LinhaC[];
+      return rows[0] ? toC(rows[0]) : null;
+    },
+    async registrarCopo({ id, participanteId, foto, legenda = null, volumeMl = null }) {
+      await migrar();
+      // A segunda instrução vê os registros confirmados enquanto a primeira aguardava a trava.
+      const [, inseridos, existentes] = await sql.transaction([
+        sql`SELECT id FROM participantes WHERE id = ${participanteId} FOR UPDATE`,
+        sql`INSERT INTO copos (id, participante_id, foto, legenda, volume_ml, criado_em)
+          SELECT ${id}, p.id, ${foto}, ${legenda}, ${volumeMl}, clock_timestamp()
+          FROM participantes p WHERE p.id = ${participanteId} AND NOT EXISTS (
+            SELECT 1 FROM copos WHERE participante_id = p.id
+              AND criado_em > clock_timestamp() - (${COOLDOWN_SEGUNDOS}::int * interval '1 second')
+          )
+          ON CONFLICT (id) DO NOTHING RETURNING *`,
+        sql`SELECT * FROM copos WHERE id = ${id}`,
+      ]);
+      const row = ((inseridos.length ? inseridos : existentes) as LinhaC[])[0];
+      return row ? toC(row) : null;
     },
     async tudo() {
       await migrar();
       const [p, c] = await Promise.all([
-        sql`SELECT id, nome, area, criado_em FROM participantes ORDER BY criado_em`,
+        sql`SELECT id, nome, area, criado_em, foto_perfil FROM participantes ORDER BY criado_em`,
         sql`SELECT * FROM copos ORDER BY criado_em`,
       ]);
       return { participantes: (p as LinhaP[]).map(toP), copos: (c as LinhaC[]).map(toC) };
@@ -192,7 +293,7 @@ function bancoPostgres(url: string): Banco {
     async listarFeed() {
       await migrar();
       const [p, c, m, r] = await Promise.all([
-        sql`SELECT id, nome, area, criado_em FROM participantes ORDER BY criado_em`,
+        sql`SELECT id, nome, area, criado_em, foto_perfil FROM participantes ORDER BY criado_em`,
         sql`SELECT * FROM copos ORDER BY criado_em`,
         sql`SELECT * FROM mensagens_feed ORDER BY criado_em`,
         sql`SELECT * FROM reacoes ORDER BY criado_em`,
@@ -254,25 +355,40 @@ function bancoPostgres(url: string): Banco {
     },
     async apagarTudo() {
       await migrar();
-      await sql`DELETE FROM reacoes`;
-      await sql`DELETE FROM mensagens_feed`;
-      const rows = (await sql`DELETE FROM copos RETURNING foto`) as { foto: string | null }[];
-      await sql`DELETE FROM participantes`;
+      const [, , registros, perfis] = await sql.transaction([
+        sql`DELETE FROM reacoes`,
+        sql`DELETE FROM mensagens_feed`,
+        sql`DELETE FROM copos RETURNING foto`,
+        sql`DELETE FROM participantes RETURNING foto_perfil AS foto`,
+        sql`DELETE FROM ajustes WHERE chave = 'reservaLiberada'`,
+        sql`DELETE FROM ajustes WHERE chave = 'liderPush'`,
+      ]);
+      const rows = [...registros, ...perfis] as { foto: string | null }[];
       return rows.map((r) => r.foto).filter((f): f is string => !!f);
     },
     async ajustes() {
       await migrar();
       const rows = (await sql`SELECT chave, valor FROM ajustes`) as { chave: string; valor: string }[];
       const a: Ajustes = { ...DEFAULTS };
-      for (const r of rows) if (r.chave in a) a[r.chave as keyof Ajustes] = Number(r.valor);
+      for (const r of rows) {
+        if (r.chave === "reservaLiberada") a.reservaLiberada = r.valor === "true";
+        if (r.chave === "copoMl" || r.chave === "estoqueLitros") a[r.chave] = Number(r.valor);
+      }
       return a;
     },
     async salvarAjustes(novos) {
       await migrar();
-      for (const [chave, valor] of Object.entries(novos)) {
-        await sql`INSERT INTO ajustes (chave, valor) VALUES (${chave}, ${String(valor)})
-          ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
-      }
+      await sql.transaction([
+        ...(novos.copoMl === undefined ? [] : [
+          sql`SELECT pg_advisory_xact_lock(1661838625)`,
+          sql`UPDATE copos SET volume_ml = COALESCE(
+            (SELECT valor::double precision FROM ajustes WHERE chave = 'copoMl'), ${DEFAULTS.copoMl}
+          ) WHERE volume_ml IS NULL`,
+        ]),
+        ...Object.entries(novos).map(([chave, valor]) => sql`
+          INSERT INTO ajustes (chave, valor) VALUES (${chave}, ${String(valor)})
+          ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`),
+      ]);
       return this.ajustes();
     },
   };
@@ -286,10 +402,14 @@ type Arquivo = {
   mensagens: MensagemFeed[];
   reacoes: Reacao[];
   ajustes: Partial<Ajustes>;
+  inscricoesPush: InscricaoPush[];
+  liderPush?: string;
 };
 
 function bancoLocal(): Banco {
-  const dir = path.join(process.cwd(), ".data");
+  const dir = process.env.CHOPP_DATA_DIR
+    ? path.resolve(/* turbopackIgnore: true */ process.env.CHOPP_DATA_DIR)
+    : path.join(process.cwd(), ".data");
   const arquivo = path.join(dir, "db.json");
   let fila: Promise<unknown> = Promise.resolve();
 
@@ -302,9 +422,12 @@ function bancoLocal(): Banco {
         mensagens: Array.isArray(bruto.mensagens) ? bruto.mensagens : [],
         reacoes: Array.isArray(bruto.reacoes) ? bruto.reacoes : [],
         ajustes: bruto.ajustes ?? {},
+        inscricoesPush: bruto.inscricoesPush ?? [],
+        liderPush: bruto.liderPush,
       };
-    } catch {
-      return { participantes: [], copos: [], mensagens: [], reacoes: [], ajustes: {} };
+    } catch (erro) {
+      if ((erro as NodeJS.ErrnoException).code !== "ENOENT") throw erro;
+      return { participantes: [], copos: [], mensagens: [], reacoes: [], ajustes: {}, inscricoesPush: [] };
     }
   }
   // Serializa as escritas para não perder registros simultâneos.
@@ -313,18 +436,28 @@ function bancoLocal(): Banco {
       const d = await ler();
       const r = fn(d);
       await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(arquivo, JSON.stringify(d, null, 2));
+      const temporario = `${arquivo}.${randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(temporario, JSON.stringify(d, null, 2));
+        await fs.rename(temporario, arquivo);
+      } finally {
+        await fs.rm(temporario, { force: true }).catch(() => {});
+      }
       return r;
     });
     fila = p.catch(() => {});
     return p;
   }
-  const semToken = (p: ParticipanteComToken): Participante => ({ id: p.id, nome: p.nome, area: p.area, criadoEm: p.criadoEm });
+  const semToken = ({ id, nome, area, criadoEm, fotoPerfil }: ParticipanteComToken): Participante => ({
+    id, nome, area, criadoEm, fotoPerfil: fotoPerfil ?? null,
+  });
 
   return {
-    criarParticipante: (nome, area) =>
+    criarParticipante: (nome, area, token = novoToken()) =>
       alterar((d) => {
-        const p = { id: randomUUID(), token: novoToken(), nome, area, criadoEm: new Date().toISOString() };
+        const chave = identidade(nome, area);
+        if (d.participantes.some((p) => p.token === token || identidade(p.nome, p.area) === chave)) return null;
+        const p = { id: randomUUID(), token, nome, area, criadoEm: new Date().toISOString() };
         d.participantes.push(p);
         return p;
       }),
@@ -341,19 +474,60 @@ function bancoLocal(): Banco {
         ) ?? null
       );
     },
+    atualizarPerfil: (id, { nome, area, fotoPerfil }) =>
+      alterar((d): ResultadoEdicao => {
+        const participante = d.participantes.find((p) => p.id === id);
+        if (!participante) return "ausente";
+        const chave = identidade(nome, area);
+        if (d.participantes.some((p) => p.id !== id && identidade(p.nome, p.area) === chave)) return "conflito";
+        const fotoAnterior = participante.fotoPerfil ?? null;
+        participante.nome = nome;
+        participante.area = area;
+        if (fotoPerfil !== undefined) participante.fotoPerfil = fotoPerfil;
+        return { participante: semToken(participante), fotoAnterior };
+      }),
     async ultimoCopo(participanteId) {
       const meus = (await ler()).copos.filter((c) => c.participanteId === participanteId);
       return meus.at(-1) ?? null;
     },
-    registrarCopo: (participanteId, foto, legenda = null) =>
+    async listarInscricoesPush() {
+      return (await ler()).inscricoesPush;
+    },
+    salvarInscricaoPush: (inscricao) => alterar((d) => {
+      d.inscricoesPush = d.inscricoesPush.filter((i) => i.endpoint !== inscricao.endpoint);
+      d.inscricoesPush.push(inscricao);
+    }),
+    apagarInscricaoPush: (endpoint, participanteId, auth) => alterar((d) => {
+      d.inscricoesPush = d.inscricoesPush.filter((i) =>
+        !(i.endpoint === endpoint && i.participanteId === participanteId && (auth === undefined || i.keys.auth === auth)));
+    }),
+    registrarLiderPush: (somenteInicializar = false) => alterar((d) => {
+      if (somenteInicializar && d.liderPush !== undefined) return false;
+      const totais = new Map<string, { copos: number; ultimo: string }>();
+      for (const c of d.copos) {
+        totais.set(c.participanteId, { copos: (totais.get(c.participanteId)?.copos ?? 0) + 1, ultimo: c.criadoEm });
+      }
+      const ranking = d.participantes.flatMap((p) => {
+        const total = totais.get(p.id);
+        return total ? [{ id: p.id, nome: p.nome, ...total }] : [];
+      }).sort((a, b) => b.copos - a.copos || a.ultimo.localeCompare(b.ultimo) || a.nome.localeCompare(b.nome));
+      const lider = ranking[0]?.id ?? "";
+      const mudou = d.liderPush !== lider;
+      d.liderPush = lider;
+      return mudou && !somenteInicializar;
+    }),
+    async copoPorId(id) {
+      return (await ler()).copos.find((c) => c.id === id) ?? null;
+    },
+    registrarCopo: (dados) =>
       alterar((d) => {
-        const c: Copo = {
-          id: randomUUID(),
-          participanteId,
-          foto,
-          ...(legenda ? { legenda } : {}),
-          criadoEm: new Date().toISOString(),
-        };
+        const existente = d.copos.find((c) => c.id === dados.id);
+        if (existente) return existente;
+        if (!d.participantes.some((p) => p.id === dados.participanteId)) return null;
+        const ultimo = d.copos.findLast((c) => c.participanteId === dados.participanteId);
+        const agora = Date.now();
+        if (ultimo && agora - Date.parse(ultimo.criadoEm) < COOLDOWN_SEGUNDOS * 1000) return null;
+        const c: Copo = { ...dados, criadoEm: new Date(agora).toISOString() };
         d.copos.push(c);
         return c;
       }),
@@ -434,11 +608,15 @@ function bancoLocal(): Banco {
       }),
     apagarTudo: () =>
       alterar((d) => {
-        const fotos = d.copos.map((c) => c.foto).filter((f): f is string => !!f);
+        const fotos = [...d.copos.map((c) => c.foto), ...d.participantes.map((p) => p.fotoPerfil)]
+          .filter((f): f is string => !!f);
         d.copos = [];
         d.participantes = [];
         d.mensagens = [];
         d.reacoes = [];
+        d.inscricoesPush = [];
+        delete d.liderPush;
+        delete d.ajustes.reservaLiberada;
         return fotos;
       }),
     async ajustes() {
@@ -446,6 +624,10 @@ function bancoLocal(): Banco {
     },
     salvarAjustes: (novos) =>
       alterar((d) => {
+        if (novos.copoMl !== undefined) {
+          const anterior = d.ajustes.copoMl ?? DEFAULTS.copoMl;
+          for (const copo of d.copos) copo.volumeMl ??= anterior;
+        }
         d.ajustes = { ...d.ajustes, ...novos };
         return { ...DEFAULTS, ...d.ajustes };
       }),

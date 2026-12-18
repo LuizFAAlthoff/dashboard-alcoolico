@@ -21,13 +21,13 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 
 | Rota | O que faz |
 | --- | --- |
-| `/` | Cadastro rápido por nome e área (chips tocáveis de áreas existentes + `Combobox`) e aceite do aviso sobre exibição das fotos. Fica salvo por `localStorage` e cookie de 30 dias, com retomada sem senha quando o mesmo nome e área já estiverem cadastrados. Suporta `?destino=/copo` para levar direto à câmera. |
-| `/dashboard` | Faixa “Sua posição”, 6 KPIs (copos, litros, ritmo, média por bebedor, participantes e previsão de estoque), gráfico acumulado, **Insights gerados por IA\*** (`dados.destaques`) e rankings com medalhas top-3 e selfies reais. Inclui **Modo telão** no desktop e barra fixa no rodapé mobile com o botão principal **Registrar copo** no centro. |
+| `/` | Cadastro rápido por nome e área e aceite do aviso sobre exibição das fotos. Fica salvo no navegador. Para retomar o mesmo perfil em outro aparelho, use o código disponível em **Meu perfil**. Suporta `?destino=/copo` para abrir a captura após entrar. |
+| `/dashboard` | Faixa “Sua posição” no desktop, 6 KPIs (copos, litros, ritmo, média por bebedor, participantes e previsão de estoque), gráfico acumulado, **Insights gerados por IA\*** (`dados.destaques`) e rankings com medalhas top-3 e selfies reais. Inclui **Modo telão** no desktop e barra fixa no rodapé mobile com o botão principal **Registrar copo** no centro. |
 | `/feed` | Feed ao vivo da festa com selfies, registros, legenda opcional, 6 emoticons customizados de chopp (Saúde!, Trincando, Embalado, Lenda, Kkkk, Mais uma!) em linha compacta, composer de mensagens no topo e comentários em cada copo. |
-| `/copo` | Quadro central clicável para câmera frontal + opção de galeria, prévia com legenda opcional e chips rápidos de 1 toque, e envio pelo botão animado de chopp integrado à resposta real da API (retornando total e posição no ranking). O navegador reduz a imagem para JPEG com até 900 px no lado maior e libera a memória do canvas no iOS. Intervalo mínimo de 45 segundos entre registros da mesma pessoa. |
+| `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
 | `/linha-do-tempo` | Tela **Evolução**: selfies por participante, com número do copo e horário. As fotos podem ser ampliadas. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
-| `/perfil` | Resumo pessoal (copos, litros, ranking geral e da área), compartilhamento do link da festa, carrossel das suas selfies e opção para trocar de participante. |
-| `/admin` | Ajustes de volume e estoque, consulta de registros e exclusão de um copo ou de todos os dados, com confirmação. Os padrões são 300 ml por copo e 100 L de estoque. |
+| `/perfil` | Resumo pessoal, edição de nome, equipe e foto do perfil, compartilhamento do convite, código de recuperação e carrossel das suas selfies. Ao mudar de equipe, os copos da pessoa passam a contar para a nova equipe. |
+| `/admin` | Ajustes de volume e estoque, consulta de registros e exclusão de um copo ou de todos os dados, com confirmação. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. A mesma ação só acrescenta a reserva uma vez. |
 
 Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
 
@@ -36,11 +36,13 @@ Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
 ```bash
 npm run lint
 npm run build
+npx playwright install chromium webkit
+npm run test:e2e
 ```
 
 Para revisar o fluxo, faça um cadastro de teste, registre uma foto com legenda e confirme a atualização do painel, sua presença no feed e suas selfies em `/perfil` e `/linha-do-tempo`. Confira os tamanhos de celular e desktop, o gráfico por teclado e a apresentação. Use um banco isolado para testar exclusões na administração.
 
-A revisão de ponta a ponta mais recente usou Playwright com Chromium e WebKit, em larguras de 320 a 1920 px. Incluiu envio de imagem, persistência por cookie, recuperação de conta sem senha, recuperação de conexão, apresentação e operações administrativas em uma cópia com dados de teste. A câmera física pode ser conferida em um aparelho real. Veja os [critérios de revisão visual](design.md#critérios-para-revisar-a-implementação).
+A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão, escolha de volume, recuperação de perfil, reenvio, bloqueio de duplicatas e liberação da reserva. Confira a câmera física em um aparelho real. Veja os [critérios de revisão visual](design.md#critérios-para-revisar-a-implementação).
 
 ## Publicar na Vercel
 
@@ -48,7 +50,8 @@ A revisão de ponta a ponta mais recente usou Playwright com Chromium e WebKit, 
 2. Conecte um Postgres no Neon e disponibilize `DATABASE_URL` ou `POSTGRES_URL`. As tabelas são criadas no primeiro acesso.
 3. Conecte um Vercel Blob privado para as selfies. O app aceita `BLOB_READ_WRITE_TOKEN` ou a configuração de OIDC do projeto com `BLOB_STORE_ID`. [Vercel Blob privado](https://vercel.com/docs/vercel-blob/private-storage) · [Autenticação do SDK](https://vercel.com/docs/vercel-blob/using-blob-sdk#authentication)
 4. Defina `ADMIN_KEY` no ambiente de produção e faça um novo deploy depois de mudar as variáveis. Sem essa chave, as operações de administração ficam desativadas em produção, inclusive ao executar localmente com `npm start`. [Variáveis de ambiente da Vercel](https://vercel.com/docs/environment-variables)
-5. Abra `/api/saude` no endereço publicado e confira `banco`, `bancoConfigurado`, `bancoOk`, `fotos`, `fotosConfiguradas` e `adminAtivo`. Teste um registro com imagem para verificar a leitura e a gravação das selfies. Compartilhe o link principal no grupo e abra `/dashboard` no telão.
+5. Configure `EVENT_INVITE_KEY` com uma chave aleatória e guarde-a junto às credenciais do evento. Compartilhe `https://seu-dominio/api/evento?convite=CHAVE` no grupo. No navegador do telão, abra o mesmo convite com `&destino=/dashboard` e selecione **Modo telão**. O QR leva os participantes direto ao fluxo de registro e pode ser ampliado. O convite fica salvo por sete dias no navegador. Quando a chave está ausente, o acesso ao evento é aberto.
+6. Abra `/api/saude` e confira `banco`, `bancoConfigurado`, `bancoOk`, `fotos`, `fotosConfiguradas` e `adminAtivo`. Teste convite e envio de selfie no endereço publicado. Em um banco já usado, confira o estoque inicial no admin, pois os ajustes salvos prevalecem sobre o padrão.
 
 ### Diagnóstico
 
@@ -59,9 +62,15 @@ A revisão de ponta a ponta mais recente usou Playwright com Chromium e WebKit, 
 | `fotosConfiguradas: false` | Conexão e configuração do Vercel Blob. |
 | `adminAtivo: false` | `ADMIN_KEY` no ambiente publicado. |
 
+### Notificações do navegador
+
+Gere um par com `npx web-push generate-vapid-keys` e configure `VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY` no ambiente publicado. Mantenha o mesmo par durante a festa, pois trocar as chaves exige que os participantes assinem novamente. Se quiser informar o contato da organização ao provedor de push, defina `VAPID_SUBJECT` com um endereço `mailto:` ou uma URL HTTPS.
+
+Em **Meu perfil**, selecione **Ativar notificações** e aceite a permissão do navegador. Os avisos chegam para recados, comentários, selfies e trocas de liderança geral. A inscrição é por navegador ou aparelho. No iPhone e iPad, abra o CHOPP BI pelo ícone da Tela de Início para ativar. Em dispositivos na rede da festa, acesse o endereço publicado em HTTPS.
+
 ### Depois da festa
 
-O cadastro informa que o nome e as selfies aparecem no telão e na linha do tempo e que os dados serão apagados alguns dias depois. A organização faz a remoção em `/admin`, pela opção **Apagar todos os dados**, confirmada com `APAGAR TUDO`. A ação remove participantes, copos e selfies do armazenamento ativo. As imagens são servidas pela própria aplicação em `/api/fotos/...`.
+O cadastro informa que o nome e as selfies aparecem no telão e na linha do tempo e que os dados serão apagados alguns dias depois. A organização faz a remoção em `/admin`, pela opção **Apagar todos os dados**, confirmada com `APAGAR TUDO`. A ação remove participantes, copos, fotos de perfil e selfies do armazenamento ativo. As imagens são servidas pela própria aplicação em `/api/fotos/...`.
 
 ## Estrutura do projeto
 

@@ -5,8 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
+import { Creditos } from "@/components/Creditos";
+import { EditarPerfil } from "@/components/EditarPerfil";
 import { LogoChoppBi } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
+import { desligarNotificacoes, PreferenciaNotificacoes } from "@/components/PreferenciaNotificacoes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -27,10 +30,11 @@ import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
+import type { Participante } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Eu = {
-  participante: { id: string; nome: string; area: string };
+  participante: Participante;
   copos: number;
   litros: number;
   posicao: number | null;
@@ -47,6 +51,8 @@ export default function PerfilPage() {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [copiado, setCopiado] = useState(false);
+  const [codigo, setCodigo] = useState("");
+  const [perfilSalvo, setPerfilSalvo] = useState(false);
 
   const carregar = useCallback(async (signal?: AbortSignal) => {
     const t = lerToken();
@@ -66,8 +72,8 @@ export default function PerfilPage() {
       }
       const dados = await lerResposta<Eu>(resposta);
       if (!signal?.aborted) setEu(dados);
-    } catch {
-      if (!signal?.aborted) setErro("Não foi possível carregar seu perfil. Confira sua conexão.");
+    } catch (falha) {
+      if (!signal?.aborted) setErro(falha instanceof TypeError ? "Não foi possível carregar seu perfil. Confira sua conexão." : (falha as Error).message);
     } finally {
       if (!signal?.aborted) setCarregando(false);
     }
@@ -82,7 +88,15 @@ export default function PerfilPage() {
   }, [carregar, token]);
 
   async function compartilhar() {
-    const url = `${window.location.origin}/`;
+    let url: string;
+    try {
+      const resposta = await fetch("/api/evento");
+      const { caminho } = await lerResposta<{ caminho: string }>(resposta);
+      url = new URL(caminho, window.location.origin).href;
+    } catch (erro) {
+      setErro((erro as Error).message);
+      return;
+    }
     try {
       if (typeof navigator.share === "function") {
         await navigator.share({
@@ -104,12 +118,39 @@ export default function PerfilPage() {
     }
   }
 
-  function trocarParticipante() {
-    esquecerToken();
-    router.replace("/");
+  async function mostrarCodigo() {
+    const t = lerToken();
+    if (!t) return;
+    try {
+      const resposta = await fetch("/api/eu?recuperacao=1", { headers: { "x-token": t }, cache: "no-store" });
+      const dados = await lerResposta<{ codigo: string }>(resposta);
+      if (lerToken() === t) setCodigo(dados.codigo);
+    } catch (erro) {
+      setErro((erro as Error).message);
+    }
   }
 
-  const avatar = eu?.fotos.at(-1) ?? null;
+  function trocarParticipante() {
+    setCodigo("");
+    void (async () => {
+      const atual = lerToken();
+      if (atual) await desligarNotificacoes(atual).catch(() => {});
+      esquecerToken();
+      router.replace("/");
+    })();
+  }
+
+  async function salvarPerfil(dados: FormData) {
+    if (!token || lerToken() !== token) throw new Error("Entre novamente para editar seu perfil.");
+    const resposta = await fetch("/api/eu", { method: "PATCH", headers: { "x-token": token }, body: dados });
+    const atualizado = await lerResposta<Eu>(resposta);
+    if (lerToken() === token) {
+      setEu(atualizado);
+      setPerfilSalvo(true);
+    }
+  }
+
+  const avatar = eu?.participante.fotoPerfil ?? eu?.fotos.at(-1) ?? null;
 
   return (
     <main className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pt-6 lg:pb-8">
@@ -211,6 +252,7 @@ export default function PerfilPage() {
                   </dl>
 
                   <div className="flex flex-wrap gap-2">
+                    <EditarPerfil key={eu.participante.id} perfil={eu.participante} avatarAtual={avatar} salvar={salvarPerfil} />
                     <Button type="button" size="touch" variant="outline" onClick={() => void compartilhar()}>
                       {copiado ? (
                         <>
@@ -222,10 +264,20 @@ export default function PerfilPage() {
                         </>
                       )}
                     </Button>
+                    <Button type="button" size="touch" variant="outline" onClick={() => codigo ? setCodigo("") : void mostrarCodigo()} aria-expanded={Boolean(codigo)}>
+                      {codigo ? "Ocultar código" : "Código de recuperação"}
+                    </Button>
                     <Link href="/copo" className={cn(buttonVariants({ size: "touch" }), "hidden lg:inline-flex")}>
                       <Camera className="size-4" aria-hidden="true" /> Registrar copo
                     </Link>
                   </div>
+                  {perfilSalvo && <p role="status" className="text-sm text-success">Perfil atualizado.</p>}
+                  {token && <PreferenciaNotificacoes key={token} token={token} />}
+                  {codigo && (
+                    <p className="text-sm text-muted-foreground">
+                      Guarde para entrar neste perfil em outro aparelho. <code className="block select-all text-base font-medium text-foreground">{codigo}</code>
+                    </p>
+                  )}
                 </CardContent>
               </Card>
 
@@ -321,6 +373,9 @@ export default function PerfilPage() {
         </>
       )}
 
+      <footer className="border-t border-border pt-3">
+        <Creditos />
+      </footer>
       <BarraInferior atual="perfil" />
     </main>
   );

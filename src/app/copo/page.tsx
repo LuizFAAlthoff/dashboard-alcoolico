@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Camera, Check, CheckCircle2, CircleAlert, Clock, Flame, ImagePlus } from "lucide-react";
+import { Camera, ChartNoAxesColumn, Check, CheckCircle2, CircleAlert, Clock, Flame, ImagePlus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,18 +11,20 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { comprimirFoto, esquecerToken, hora, lerResposta, lerToken, num } from "@/lib/cliente";
-import { COOLDOWN_SEGUNDOS } from "@/lib/config";
+import { comprimirFoto, esquecerToken, hora, idEnvio, lerResposta, lerToken, num } from "@/lib/cliente";
+import { COOLDOWN_SEGUNDOS, estimarVolume, NIVEIS_COPO, type NivelCopo } from "@/lib/config";
+import type { Copo as RegistroCopo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Eu = {
   participante: { id: string; nome: string; area: string };
   copos: number;
+  copoMl: number;
   posicao?: number | null;
   ultimoCopo: string | null;
 };
 
-type Registro = { copo: { criadoEm: string; foto: string | null }; total: number; posicao?: number };
+type Registro = { copo: RegistroCopo; total: number; posicao: number | null };
 
 const LEGENDAS_RAPIDAS = [
   "Trincando!",
@@ -40,18 +42,19 @@ export default function Copo() {
   const router = useRouter();
   const camera = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
-  const acaoPrincipal = useRef<HTMLButtonElement>(null);
   const tituloPrevia = useRef<HTMLHeadingElement>(null);
+  const confirmacao = useRef<HTMLDivElement>(null);
   const emAndamento = useRef(false);
-  const tentativa = useRef<{ ultimoCopo: string | null; copos: number } | null>(null);
   const focarAcao = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [eu, setEu] = useState<Eu | null>(null);
-  const [foto, setFoto] = useState<{ blob: Blob; url: string; largura: number; altura: number } | null>(null);
+  const [foto, setFoto] = useState<{ blob: Blob; url: string; largura: number; altura: number; envio: string } | null>(null);
   const [estado, setEstado] = useState<"pronto" | "processando" | "enviando">("pronto");
   const [faseBotao, setFaseBotao] = useState<EstadoBotaoChopp>("idle");
   const [badgeBumped, setBadgeBumped] = useState(false);
   const [legenda, setLegenda] = useState("");
+  const [nivel, setNivel] = useState<NivelCopo>("normal");
+  const [volumeConfirmado, setVolumeConfirmado] = useState<number | null>(null);
   const [confirmado, setConfirmado] = useState(false);
   const [posicaoConfirmada, setPosicaoConfirmada] = useState<number | null>(null);
   const [erro, setErro] = useState("");
@@ -103,8 +106,8 @@ export default function Copo() {
         setAgora(Date.now());
         setPrazo(prazoRegistro(dados.ultimoCopo));
       }
-    } catch {
-      if (!signal?.aborted) setErro("Não foi possível carregar seu cadastro. Confira a conexão e tente novamente.");
+    } catch (falha) {
+      if (!signal?.aborted) setErro(falha instanceof TypeError ? "Não foi possível carregar seu cadastro. Confira a conexão e tente novamente." : (falha as Error).message);
     } finally {
       if (!signal?.aborted) setCarregando(false);
     }
@@ -140,7 +143,7 @@ export default function Copo() {
 
   useEffect(() => {
     if (estado !== "pronto" || !focarAcao.current) return;
-    const destino = acaoPrincipal.current?.disabled ? tituloPrevia.current : acaoPrincipal.current;
+    const destino = foto ? tituloPrevia.current : confirmacao.current;
     destino?.focus({ preventScroll: true });
     focarAcao.current = false;
   }, [estado, foto]);
@@ -160,7 +163,7 @@ export default function Copo() {
     setEstado("processando");
     try {
       const comprimida = await comprimirFoto(arquivo);
-      setFoto({ ...comprimida, url: URL.createObjectURL(comprimida.blob) });
+      setFoto({ ...comprimida, envio: idEnvio(), url: URL.createObjectURL(comprimida.blob) });
       setConfirmado(false);
       focarAcao.current = true;
     } catch {
@@ -171,12 +174,14 @@ export default function Copo() {
     }
   }
 
-  function confirmar(dados: Eu, posicao?: number | null) {
+  function confirmar(dados: Eu, volumeMl: number | null, posicao: number | null) {
     setEu(dados);
     setAgora(Date.now());
     setPrazo(prazoRegistro(dados.ultimoCopo));
     setFoto(null);
     setLegenda("");
+    setNivel("normal");
+    setVolumeConfirmado(volumeMl);
     setConfirmado(true);
     setPosicaoConfirmada(posicao ?? dados.posicao ?? null);
     focarAcao.current = true;
@@ -203,24 +208,6 @@ export default function Copo() {
     setEstado("enviando");
     setFaseBotao("pouring");
     try {
-      let dadosAtuais = eu;
-      if (tentativa.current) {
-        const dados = await buscarEu();
-        if (!dados) {
-          setFaseBotao("idle");
-          return;
-        }
-        const anterior = tentativa.current;
-        tentativa.current = null;
-        const ultimoRegistro = dados.ultimoCopo ? Date.parse(dados.ultimoCopo) : 0;
-        const registroAnterior = anterior.ultimoCopo ? Date.parse(anterior.ultimoCopo) : 0;
-        if (ultimoRegistro > registroAnterior || dados.copos > anterior.copos) {
-          confirmar(dados, dados.posicao ?? null);
-          return;
-        }
-        dadosAtuais = dados;
-      }
-
       const token = lerToken();
       if (!token) {
         setFaseBotao("idle");
@@ -228,15 +215,18 @@ export default function Copo() {
       }
       const formulario = new FormData();
       formulario.append("foto", foto.blob, "selfie.jpg");
+      formulario.append("nivel", nivel);
       if (legenda.trim()) formulario.append("legenda", legenda.trim());
-      tentativa.current = { ultimoCopo: dadosAtuais.ultimoCopo, copos: dadosAtuais.copos };
-      const resposta = await fetch("/api/copos", { method: "POST", headers: { "x-token": token }, body: formulario });
+      const resposta = await fetch("/api/copos", {
+        method: "POST",
+        headers: { "x-token": token, "x-envio-id": foto.envio },
+        body: formulario,
+      });
       if (resposta.status === 401) {
         setFaseBotao("idle");
         return voltarCadastro(true);
       }
       if (resposta.status === 429) {
-        tentativa.current = null;
         setFaseBotao("idle");
         const segundos = Number(resposta.headers.get("Retry-After")) || COOLDOWN_SEGUNDOS;
         const instante = Date.now();
@@ -245,16 +235,15 @@ export default function Copo() {
         setErro("Aguarde o tempo indicado para registrar outro copo. Sua foto foi mantida.");
         return;
       }
-      if (resposta.status >= 400 && resposta.status < 500) tentativa.current = null;
       const { copo, total, posicao } = await lerResposta<Registro>(resposta);
-      tentativa.current = null;
       confirmar(
         {
-          ...dadosAtuais,
+          ...eu,
           copos: total,
-          posicao: posicao ?? dadosAtuais.posicao,
+          posicao,
           ultimoCopo: copo.criadoEm,
         },
+        copo.volumeMl ?? null,
         posicao,
       );
     } catch (falha) {
@@ -269,202 +258,190 @@ export default function Copo() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-[512px] flex-1 flex-col gap-5 px-4 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pt-8">
-      <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
-        <Link href="/dashboard" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "-ml-2 px-2")}>
-          <ArrowLeft className="size-5" aria-hidden="true" /> Painel
-        </Link>
-        <Link href="/feed" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "-mr-2 px-2 text-muted-foreground")}>
-          <Flame className="size-4" aria-hidden="true" /> Feed
-        </Link>
-      </header>
-
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Registrar copo</h1>
-          {eu && (
-            <p className="wrap-anywhere text-muted-foreground">
-              <span className="block font-medium text-foreground">{eu.participante.nome}</span>
-              <span className="block text-sm">{eu.participante.area}</span>
-            </p>
-          )}
-        </div>
-        {eu && (
-          <div className="max-w-full shrink-0 text-right">
-            <p className="text-4xl/10 font-semibold tracking-tight tabular-nums">{num(eu.copos)}</p>
-            <p className="text-sm text-muted-foreground">{eu.copos === 1 ? "copo" : "copos"}</p>
+    <main className="mx-auto flex min-h-dvh w-full max-w-[512px] flex-1 flex-col">
+      <div className="flex flex-1 flex-col gap-4 pt-4 pb-5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pt-8">
+        <header className="flex items-start justify-between gap-3 border-b border-border pb-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Registrar copo</h1>
+            {eu && (
+              <p className="wrap-anywhere text-muted-foreground">
+                <span className="block font-medium text-foreground">{eu.participante.nome}</span>
+                <span className="block text-sm">{eu.participante.area}</span>
+              </p>
+            )}
           </div>
+          {eu && (
+            <div className="max-w-full shrink-0 text-right">
+              <p className="text-4xl/10 font-semibold tracking-tight tabular-nums">{num(eu.copos)}</p>
+              <p className="text-sm text-muted-foreground">{eu.copos === 1 ? "copo" : "copos"}</p>
+            </div>
+          )}
+        </header>
+
+        {carregando && (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner aria-hidden="true" /> Carregando cadastro…
+          </p>
+        )}
+
+        {eu && (
+          <>
+            <input ref={camera} type="file" accept="image/*" capture="user" tabIndex={-1} className="sr-only" onChange={escolher} />
+            <input ref={galeria} type="file" accept="image/*" tabIndex={-1} className="sr-only" onChange={escolher} />
+
+            <div ref={confirmacao} tabIndex={confirmado ? -1 : undefined} role="status" aria-atomic="true" className={confirmado ? "my-auto rounded-xl focus:outline-none motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" : "absolute"}>
+              {confirmado && (
+                <Alert role="presentation" className="rounded-xl border-success/30 p-4">
+                  <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
+                  <AlertTitle>Copo registrado{volumeConfirmado !== null && ` · ≈ ${num(volumeConfirmado)} ml`}</AlertTitle>
+                  <AlertDescription>
+                    {num(eu.copos)} {eu.copos === 1 ? "copo registrado" : "copos registrados"} no total
+                    {posicaoConfirmada ? ` · ${num(posicaoConfirmada)}º no ranking.` : "."}
+                  </AlertDescription>
+                </Alert>
+              )}
+            </div>
+
+            {foto ? (
+              <section aria-labelledby="preview" className="space-y-3">
+                <h2 ref={tituloPrevia} id="preview" tabIndex={-1} className="text-lg leading-6 font-semibold focus:outline-none">
+                  Prévia da selfie
+                </h2>
+                <div className="flex items-center justify-center rounded-xl border border-border bg-card p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="h-auto max-h-[36dvh] max-w-full rounded-md object-contain" />
+                </div>
+                <fieldset disabled={ocupado} className="space-y-2">
+                  <legend className="mb-2 text-sm font-medium">Quanto chopp tem no copo?</legend>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(Object.entries(NIVEIS_COPO) as [NivelCopo, (typeof NIVEIS_COPO)[NivelCopo]][]).map(([valor, opcao]) => (
+                      <label key={valor} className="min-w-0">
+                        <input type="radio" name="nivel-copo" value={valor} checked={nivel === valor} onChange={() => setNivel(valor)} className="peer sr-only" />
+                        <span className="flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-2 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-primary/10 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:text-sm">
+                          {opcao.rotulo}
+                          <span className="tabular-nums">≈ {num(estimarVolume(eu.copoMl, valor))} ml</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="space-y-2">
+                  <Label htmlFor="legenda-copo">Legenda para o feed (opcional)</Label>
+                  <Input
+                    id="legenda-copo"
+                    value={legenda}
+                    onChange={(e) => setLegenda(e.target.value)}
+                    maxLength={140}
+                    disabled={ocupado}
+                    placeholder="Ex.: Primeira gelada do dia!"
+                    className="h-11 bg-card px-3 text-base md:text-base"
+                  />
+                  <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
+                    {LEGENDAS_RAPIDAS.map((sugestao) => {
+                      const selecionada = legenda === sugestao;
+                      return (
+                        <button
+                          key={sugestao}
+                          type="button"
+                          disabled={ocupado}
+                          aria-pressed={selecionada}
+                          onClick={() => setLegenda((atual) => (atual === sugestao ? "" : sugestao))}
+                          className={cn(
+                            "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                            selecionada
+                              ? "border-transparent bg-[#eef1f7] text-[#0b0d12] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                              : "border-white/[0.10] bg-white/[0.04] text-muted-foreground hover:border-white/[0.22] hover:bg-white/[0.08] hover:text-foreground",
+                          )}
+                        >
+                          {selecionada && (
+                            <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+                          )}
+                          {sugestao}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            ) : !confirmado && (
+              <section className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
+                <IconeTorneira className="size-12 shrink-0" />
+                <div className="space-y-1">
+                  <h2 className="font-semibold">Selfie do copo</h2>
+                  <p className="text-sm text-muted-foreground">Tire uma selfie ou escolha uma foto da galeria.</p>
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {erro && (
+          <div className="space-y-2">
+            <Alert variant="destructive" className="rounded-xl p-3">
+              <CircleAlert aria-hidden="true" />
+              <AlertDescription>{erro}</AlertDescription>
+            </Alert>
+            {!eu && (
+              <Button type="button" size="touch" variant="secondary" onClick={() => void carregar()}>
+                Tentar novamente
+              </Button>
+            )}
+          </div>
+        )}
+
+        {eu?.ultimoCopo && !confirmado && !foto && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
+            <Clock className="size-4" aria-hidden="true" /> Último copo às {hora(eu.ultimoCopo)}
+          </p>
         )}
       </div>
 
-      {carregando && (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner aria-hidden="true" /> Carregando cadastro…
-        </p>
-      )}
-
-      {eu && (
-        <>
-          <input ref={camera} type="file" accept="image/*" capture="user" tabIndex={-1} className="sr-only" onChange={escolher} />
-          <input ref={galeria} type="file" accept="image/*" tabIndex={-1} className="sr-only" onChange={escolher} />
-
-          <div role="status" aria-atomic="true" className={confirmado ? "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" : "absolute"}>
-            {confirmado && (
-              <Alert role="presentation" className="rounded-xl border-success/30 p-4">
-                <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
-                <AlertTitle>Copo registrado</AlertTitle>
-                <AlertDescription className="space-y-3">
-                  <span className="block">
-                    {num(eu.copos)} {eu.copos === 1 ? "copo registrado" : "copos registrados"} no total
-                    {posicaoConfirmada ? ` · ${num(posicaoConfirmada)}º no ranking.` : "."}
-                  </span>
-                  <span className="flex flex-wrap gap-2">
-                    <Link href="/feed" className={cn(buttonVariants({ size: "sm", variant: "secondary" }), "h-10 px-3")}>
-                      Ver no feed
-                    </Link>
-                    <Link href="/dashboard" className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-10 px-3")}>
-                      Ver painel
-                    </Link>
-                  </span>
-                </AlertDescription>
-              </Alert>
+      <footer aria-label="Ações do registro" className="sticky bottom-0 z-20 mt-auto space-y-1.5 border-t border-border bg-background/95 pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur-sm sm:rounded-t-xl sm:border-x">
+        {eu && (
+          <>
+            {espera > 0 && (
+              <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
+                Próximo registro em {espera} s
+              </p>
             )}
-          </div>
-
-          {foto ? (
-            <section aria-labelledby="preview" className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-x-2">
-                <h2 ref={tituloPrevia} id="preview" tabIndex={-1} className="text-lg leading-6 font-semibold">
-                  Prévia da selfie
-                </h2>
-                <Button type="button" variant="ghost" size="touch" disabled={ocupado} onClick={() => camera.current?.click()}>
-                  Tirar outra foto
-                </Button>
-              </div>
-              <div className="flex items-center justify-center rounded-xl border border-border bg-card p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="h-auto max-h-[36dvh] max-w-full rounded-md object-contain" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="legenda-copo">Legenda para o feed (opcional)</Label>
-                <Input
-                  id="legenda-copo"
-                  value={legenda}
-                  onChange={(e) => setLegenda(e.target.value)}
-                  maxLength={140}
-                  disabled={ocupado}
-                  placeholder="Ex.: Primeira gelada do dia!"
-                  className="h-11 bg-card px-3 text-base md:text-base"
-                />
-                <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
-                  {LEGENDAS_RAPIDAS.map((sugestao) => {
-                    const selecionada = legenda === sugestao;
-                    return (
-                      <button
-                        key={sugestao}
-                        type="button"
-                        disabled={ocupado}
-                        aria-pressed={selecionada}
-                        onClick={() => setLegenda((atual) => (atual === sugestao ? "" : sugestao))}
-                        className={cn(
-                          "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                          selecionada
-                            ? "border-transparent bg-[#eef1f7] text-[#0b0d12] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
-                            : "border-white/[0.10] bg-white/[0.04] text-muted-foreground hover:border-white/[0.22] hover:bg-white/[0.08] hover:text-foreground",
-                        )}
-                      >
-                        {selecionada && (
-                          <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-                        )}
-                        {sugestao}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <p className="text-sm text-muted-foreground">A selfie será enviada ao registrar o copo.</p>
-            </section>
-          ) : (
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={ocupado}
-                onClick={() => camera.current?.click()}
-                className="flex w-full flex-col items-center gap-3 rounded-xl border border-dashed border-primary/45 bg-card px-4 py-8 text-center touch-manipulation transition-colors hover:border-primary hover:bg-card/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-              >
-                <span className="grid size-16 place-items-center rounded-2xl border border-primary/30 bg-background">
-                  <IconeTorneira className="size-12" />
-                </span>
-                <span className="space-y-1">
-                  <span className="block text-lg leading-6 font-semibold text-foreground">Toque para tirar selfie</span>
-                  <span className="block text-sm text-muted-foreground">Abra a câmera frontal e registre seu copo.</span>
-                </span>
-              </button>
-              <div className="flex justify-center">
-                <Button type="button" size="touch" variant="ghost" disabled={ocupado} onClick={() => galeria.current?.click()} className="text-muted-foreground">
-                  <ImagePlus className="size-4" aria-hidden="true" /> Escolher da galeria
-                </Button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      {erro && (
-        <div className="space-y-2">
-          <Alert variant="destructive" className="rounded-xl p-3">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription>{erro}</AlertDescription>
-          </Alert>
-          {!eu && (
-            <Button type="button" size="touch" variant="secondary" onClick={() => void carregar()}>
-              Tentar novamente
+            <BotaoChopp
+              estado={faseBotao}
+              pronto={Boolean(foto)}
+              badge={num(eu.copos)}
+              badgeBumped={badgeBumped}
+              disabled={ocupado || faseBotao === "pouring" || faseBotao === "done" || (!!foto && espera > 0)}
+              aria-describedby={espera > 0 ? "espera-registro" : undefined}
+              onClick={foto ? registrar : () => camera.current?.click()}
+              icone={ocupado ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
+              rotulo={
+                estado === "processando"
+                  ? "Preparando foto…"
+                  : faseBotao === "pouring" || estado === "enviando"
+                    ? "Registrando…"
+                    : faseBotao === "done"
+                      ? "Copo registrado +1"
+                      : foto
+                        ? "Registrar copo"
+                        : "Tirar selfie"
+              }
+            />
+          </>
+        )}
+        <div role="group" aria-label="Navegação e foto" className={cn("grid grid-cols-2 gap-1", eu && "grid-cols-3")}>
+          <Link href="/dashboard" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "min-w-0 px-1")}>
+            <ChartNoAxesColumn className="size-4" aria-hidden="true" /> Painel
+          </Link>
+          {eu && (
+            <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="min-w-0 px-1" onClick={() => (foto ? camera : galeria).current?.click()}>
+              {foto ? <RotateCcw className="size-4" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
+              {foto ? "Outra foto" : "Galeria"}
             </Button>
           )}
+          <Link href="/feed" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "min-w-0 px-1")}>
+            <Flame className="size-4" aria-hidden="true" /> Feed
+          </Link>
         </div>
-      )}
-
-      {eu && (
-        <>
-          {eu.ultimoCopo && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
-              <Clock className="size-4" aria-hidden="true" /> Último copo às {hora(eu.ultimoCopo)}
-            </p>
-          )}
-
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)] lg:inset-x-auto lg:left-1/2 lg:w-full lg:max-w-[512px] lg:-translate-x-1/2 lg:rounded-t-xl lg:border-x">
-            <div className="mx-auto max-w-[512px] space-y-2 px-4 py-3">
-              {espera > 0 && (
-                <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
-                  Próximo registro em {espera} s
-                </p>
-              )}
-              <BotaoChopp
-                ref={acaoPrincipal}
-                estado={faseBotao}
-                pronto={Boolean(foto)}
-                badge={num(eu.copos)}
-                badgeBumped={badgeBumped}
-                disabled={ocupado || faseBotao === "pouring" || faseBotao === "done" || (!!foto && espera > 0)}
-                aria-describedby={espera > 0 ? "espera-registro" : undefined}
-                onClick={foto ? registrar : () => camera.current?.click()}
-                icone={ocupado ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
-                rotulo={
-                  estado === "processando"
-                    ? "Preparando foto…"
-                    : faseBotao === "pouring" || estado === "enviando"
-                      ? "Registrando…"
-                      : faseBotao === "done"
-                        ? "Copo registrado +1"
-                        : foto
-                          ? "Registrar copo"
-                          : "Tirar selfie"
-                }
-              />
-            </div>
-          </div>
-        </>
-      )}
+      </footer>
     </main>
   );
 }

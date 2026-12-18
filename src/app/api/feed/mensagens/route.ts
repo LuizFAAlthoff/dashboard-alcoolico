@@ -1,5 +1,6 @@
-import { comErros } from "@/lib/api";
+import { comAcessoEvento } from "@/lib/api";
 import { db } from "@/lib/db";
+import { agendarNotificacao } from "@/lib/notificacoes";
 
 const COOLDOWN_MENSAGEM_MS = 3000;
 
@@ -35,6 +36,7 @@ async function _POST(req: Request) {
   }
 
   const mensagem = await db.criarMensagem(eu.id, textoBruto, copoId);
+  agendarNotificacao({ tipo: copoId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
   return Response.json(
     {
       mensagem: {
@@ -51,4 +53,4 @@ async function _POST(req: Request) {
   );
 }
 
-export const POST = comErros(_POST);
+export const POST = comAcessoEvento(_POST);

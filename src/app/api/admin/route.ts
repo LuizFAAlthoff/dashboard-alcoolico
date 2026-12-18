@@ -2,6 +2,7 @@ import { comErros } from "@/lib/api";
 import { adminKey } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos } from "@/lib/fotos";
+import { agendarNotificacao } from "@/lib/notificacoes";
 
 async function _POST(req: Request) {
   const chave = adminKey();
@@ -30,8 +31,11 @@ async function _POST(req: Request) {
         return Response.json({ erro: "Valores inválidos." }, { status: 400 });
       return Response.json({ ajustes: await db.salvarAjustes({ copoMl, estoqueLitros }) });
     }
+    case "liberarReserva":
+      return Response.json({ ajustes: await db.salvarAjustes({ reservaLiberada: true }) });
     case "apagarCopo": {
       const copo = await db.apagarCopo(String(body.id ?? ""));
+      if (copo) agendarNotificacao(undefined, true);
       if (copo?.foto) await apagarFotos([copo.foto]);
       return Response.json({ ok: !!copo });
     }

@@ -1,6 +1,10 @@
 import "server-only";
 import { BlobError } from "@vercel/blob";
 import { unstable_rethrow } from "next/navigation";
+import { temAcessoEvento } from "./acesso-evento";
+
+export const limparTexto = (valor: unknown, max: number) =>
+  typeof valor === "string" ? valor.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 /** Traduz erros conhecidos em mensagens úteis para quem está na festa (e para quem está consertando). */
 export function mensagemDeErro(e: unknown): string {
@@ -25,4 +29,14 @@ export function comErros<A extends unknown[]>(handler: (...args: A) => Promise<R
       return Response.json({ erro: mensagemDeErro(e) }, { status: 500 });
     }
   };
+}
+
+export function comAcessoEvento<A extends unknown[]>(handler: (req: Request, ...args: A) => Promise<Response>) {
+  return comErros(async (req: Request, ...args: A) => {
+    if (!temAcessoEvento(req)) return Response.json(
+      { erro: "Abra o convite da festa ou escaneie o QR Code no telão." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+    return handler(req, ...args);
+  });
 }

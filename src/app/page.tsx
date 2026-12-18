@@ -4,6 +4,7 @@ import { ArrowRight, Check, CircleAlert } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { LogoChoppBi } from "@/components/IconesChopp";
+import { Creditos } from "@/components/Creditos";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,13 +12,13 @@ import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } 
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { esquecerToken, lerResposta, num, salvarToken, useToken } from "@/lib/cliente";
+import { esquecerToken, idEnvio, lerResposta, salvarToken, useToken } from "@/lib/cliente";
 import { cn } from "@/lib/utils";
 
 const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 function destinoSeguro(bruto: string | null) {
-  if (bruto && bruto.startsWith("/") && !bruto.startsWith("//")) return bruto;
+  if (bruto && ["/dashboard", "/copo", "/feed", "/linha-do-tempo", "/perfil"].includes(bruto)) return bruto;
   return "/dashboard";
 }
 
@@ -26,6 +27,7 @@ function CadastroConteudo() {
   const parametros = useSearchParams();
   const destino = destinoSeguro(parametros.get("destino"));
   const cadastroInvalido = parametros.get("cadastro") === "invalido";
+  const conviteInvalido = parametros.get("convite") === "invalido";
 
   const token = useToken();
   const [verificado, setVerificado] = useState(false);
@@ -36,8 +38,11 @@ function CadastroConteudo() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [validar, setValidar] = useState(false);
-  const [conflito, setConflito] = useState<{ nome: string; area: string; copos: number } | null>(null);
+  const [conflito, setConflito] = useState(false);
+  const [codigo, setCodigo] = useState("");
+  const [semConvite, setSemConvite] = useState(false);
   const envio = useRef(false);
+  const tentativa = useRef<{ nome: string; area: string; id: string } | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -50,6 +55,9 @@ function CadastroConteudo() {
         } else if (resposta.status === 404) {
           esquecerToken();
           router.replace("/?cadastro=invalido");
+          setVerificado(true);
+        } else if (resposta.status === 403) {
+          setSemConvite(true);
           setVerificado(true);
         } else {
           throw new Error();
@@ -65,8 +73,10 @@ function CadastroConteudo() {
   useEffect(() => {
     const controle = new AbortController();
     fetch("/api/areas", { signal: controle.signal })
-      .then(lerResposta<string[]>)
-      .then(setAreas)
+      .then(async (resposta) => {
+        if (resposta.status === 403) setSemConvite(true);
+        else setAreas(await lerResposta<string[]>(resposta));
+      })
       .catch(() => {});
     return () => controle.abort();
   }, []);
@@ -80,7 +90,7 @@ function CadastroConteudo() {
   const erroNome = validar && nome.trim().length < 2;
   const erroArea = validar && areaDigitada.length < 2;
 
-  async function enviarCadastro(continuar = false) {
+  async function enviarCadastro() {
     if (!aceito || envio.current) return;
     setValidar(true);
     setErro("");
@@ -93,23 +103,27 @@ function CadastroConteudo() {
     envio.current = true;
     setEnviando(true);
     try {
+      const nomeDigitado = nome.trim();
+      if (tentativa.current?.nome !== nomeDigitado || tentativa.current?.area !== areaDigitada) {
+        tentativa.current = { nome: nomeDigitado, area: areaDigitada, id: idEnvio() };
+      }
       const resposta = await fetch("/api/participantes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome: nome.trim(), area: areaDigitada, continuar }),
+        headers: { "Content-Type": "application/json", "x-envio-id": tentativa.current.id },
+        body: JSON.stringify({ nome: nomeDigitado, area: areaDigitada, codigo: conflito ? codigo.trim() : undefined }),
       });
 
       if (resposta.status === 409) {
         const dadosConflito = (await resposta.json().catch(() => null)) as {
           conflito?: boolean;
-          participante?: { nome: string; area: string; copos: number };
+          erro?: string;
         } | null;
-        if (dadosConflito?.conflito && dadosConflito.participante) {
-          setConflito(dadosConflito.participante);
-          envio.current = false;
-          setEnviando(false);
-          return;
-        }
+        setConflito(Boolean(dadosConflito?.conflito));
+        setCodigo("");
+        envio.current = false;
+        setEnviando(false);
+        if (conflito || !dadosConflito?.conflito) setErro(dadosConflito?.erro ?? "Tente entrar novamente.");
+        return;
       }
 
       const dados = await lerResposta<{ token: string }>(resposta);
@@ -124,8 +138,7 @@ function CadastroConteudo() {
 
   function enviar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    setConflito(null);
-    void enviarCadastro(false);
+    void enviarCadastro();
   }
 
   return (
@@ -147,6 +160,12 @@ function CadastroConteudo() {
         <div role="status" className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden="true" /> Verificando cadastro…
         </div>
+      ) : semConvite ? (
+        <Alert className="mt-6 rounded-lg p-3">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>{conviteInvalido ? "Convite inválido ou expirado" : "Acesso pelo convite da festa"}</AlertTitle>
+          <AlertDescription>Abra o link enviado pela organização ou escaneie o QR Code no telão.</AlertDescription>
+        </Alert>
       ) : (
         <form onSubmit={enviar} noValidate className="mt-6 space-y-6" aria-busy={enviando}>
           {cadastroInvalido && (
@@ -164,7 +183,8 @@ function CadastroConteudo() {
                 value={nome}
                 onChange={(evento) => {
                   setNome(evento.target.value);
-                  setConflito(null);
+                  setConflito(false);
+                  setCodigo("");
                 }}
                 autoComplete="given-name"
                 maxLength={40}
@@ -190,7 +210,8 @@ function CadastroConteudo() {
                         aria-pressed={selecionada}
                         onClick={() => {
                           setArea(opcao);
-                          setConflito(null);
+                          setConflito(false);
+                          setCodigo("");
                         }}
                         className={cn(
                           "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -214,12 +235,14 @@ function CadastroConteudo() {
                 inputValue={area}
                 onInputValueChange={(val) => {
                   setArea(val);
-                  setConflito(null);
+                  setConflito(false);
+                  setCodigo("");
                 }}
                 onValueChange={(selecao) => {
                   if (selecao) {
                     setArea(selecao);
-                    setConflito(null);
+                    setConflito(false);
+                    setCodigo("");
                   }
                 }}
               >
@@ -252,9 +275,9 @@ function CadastroConteudo() {
           </div>
 
           <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4 focus-within:border-ring">
-            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-describedby="foto-aviso" />
+            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="foto-aviso" />
             <span className="space-y-1">
-              <span className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
+              <span id="aceite-titulo" className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
               <span id="foto-aviso" className="block text-sm leading-5 text-muted-foreground">
                 Seu nome e suas selfies aparecem no painel, no feed e na evolução. Os dados serão apagados após a festa.
               </span>
@@ -266,27 +289,22 @@ function CadastroConteudo() {
               <CircleAlert className="text-primary" aria-hidden="true" />
               <AlertTitle>Cadastro já encontrado</AlertTitle>
               <AlertDescription className="space-y-3">
-                <p>
-                  Já existe <strong>{conflito.nome}</strong> em <strong>{conflito.area}</strong> ({num(conflito.copos)}{" "}
-                  {conflito.copos === 1 ? "copo" : "copos"}). É você?
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="touch"
-                    disabled={enviando}
-                    onClick={() => void enviarCadastro(true)}
-                  >
-                    {enviando ? <Spinner aria-hidden="true" /> : null}
-                    Sim, continuar minha conta
-                  </Button>
+                <p>Se esse perfil é seu, abra o código de recuperação em Meu perfil no outro aparelho.</p>
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="codigo-recuperacao">Código de recuperação</FieldLabel>
+                  <Input id="codigo-recuperacao" value={codigo} onChange={(e) => setCodigo(e.target.value)}
+                    maxLength={48} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                    className="h-12 bg-background px-3 text-base md:text-base" />
+                </Field>
+                <div>
                   <Button
                     type="button"
                     size="touch"
                     variant="outline"
                     disabled={enviando}
                     onClick={() => {
-                      setConflito(null);
+                      setConflito(false);
+                      setCodigo("");
                       document.getElementById("nome")?.focus();
                     }}
                   >
@@ -299,15 +317,16 @@ function CadastroConteudo() {
 
           {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
 
-          <Button type="submit" size="action" disabled={!aceito || enviando} className="w-full">
-            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>Entrar na dinâmica <ArrowRight className="size-5" aria-hidden="true" /></>}
+          <Button type="submit" size="action" disabled={!aceito || enviando || (conflito && !codigo.trim())} className="w-full">
+            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>{conflito ? "Recuperar meu perfil" : "Entrar na dinâmica"} <ArrowRight className="size-5" aria-hidden="true" /></>}
           </Button>
         </form>
       )}
 
-      <p className="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
-        Beba com moderação. Se for dirigir, chame um carro.
-      </p>
+      <footer className="mt-6 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
+        <p>Beba com moderação. Se for dirigir, chame um carro.</p>
+        <Creditos />
+      </footer>
     </main>
   );
 }
