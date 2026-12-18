@@ -54,6 +54,7 @@ interface Banco {
   reacoesDoAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<Reacao[]>;
   existeAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<boolean>;
   apagarCopo(id: string): Promise<Copo | null>;
+  apagarMensagem(id: string): Promise<boolean>;
   apagarTudo(): Promise<string[]>; // devolve as chaves das fotos apagadas
   ajustes(): Promise<Ajustes>;
   salvarAjustes(a: Partial<Ajustes>): Promise<Ajustes>;
@@ -353,6 +354,14 @@ function bancoPostgres(url: string): Banco {
       const rows = (await sql`DELETE FROM copos WHERE id = ${id} RETURNING *`) as LinhaC[];
       return rows[0] ? toC(rows[0]) : null;
     },
+    async apagarMensagem(id) {
+      await migrar();
+      const [removidas] = await sql.transaction([
+        sql`DELETE FROM mensagens_feed WHERE id = ${id} RETURNING id`,
+        sql`DELETE FROM reacoes WHERE alvo_tipo = 'mensagem' AND alvo_id = ${id}`,
+      ]);
+      return removidas.length > 0;
+    },
     async apagarTudo() {
       await migrar();
       const [, , registros, perfis] = await sql.transaction([
@@ -605,6 +614,14 @@ function bancoLocal(): Banco {
             !(r.alvoTipo === "mensagem" && comentariosIds.has(r.alvoId)),
         );
         return removido;
+      }),
+    apagarMensagem: (id) =>
+      alterar((d) => {
+        const indice = d.mensagens.findIndex((m) => m.id === id);
+        if (indice < 0) return false;
+        d.mensagens.splice(indice, 1);
+        d.reacoes = d.reacoes.filter((r) => r.alvoTipo !== "mensagem" || r.alvoId !== id);
+        return true;
       }),
     apagarTudo: () =>
       alterar((d) => {

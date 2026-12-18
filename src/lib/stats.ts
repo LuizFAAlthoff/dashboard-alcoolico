@@ -60,6 +60,7 @@ export function calcularDashboard(
       const meus = porPessoa.get(p.id) ?? [];
       const ultimo = meus.at(-1);
       const comFoto = [...meus].reverse().find((c) => c.foto);
+      const selfie = fotoUrl(comFoto?.foto ?? null);
       return {
         id: p.id,
         nome: p.nome,
@@ -67,7 +68,8 @@ export function calcularDashboard(
         copos: meus.length,
         litros: somarVolume(meus) / 1000,
         ultimoCopo: ultimo?.criadoEm ?? null,
-        foto: fotoUrl(p.fotoPerfil ?? comFoto?.foto ?? null),
+        foto: fotoUrl(p.fotoPerfil ?? null) ?? selfie,
+        selfie,
         naJanela: meus.filter((c) => ts(c) >= inicioJanela).length,
       };
     })

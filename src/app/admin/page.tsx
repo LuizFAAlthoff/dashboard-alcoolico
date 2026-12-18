@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Trash2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -11,20 +11,27 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { hora, lerResposta, num } from "@/lib/cliente";
+import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
 import { RESERVA_LITROS } from "@/lib/config";
 import type { Ajustes } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; criadoEm: string; volumeMl?: number | null };
-type Estado = { ajustes: Ajustes; participantes: number; copos: CopoAdmin[] };
-type Exclusao = { tipo: "copo"; copo: CopoAdmin } | { tipo: "todos" };
-const CHAVE_SENHA = "dashboard-alcoolico:admin";
+type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string };
+type Estado = {
+  ajustes: Ajustes;
+  participantes: number;
+  copos: CopoAdmin[];
+  mensagens: MensagemAdmin[];
+  convite: string;
+  painel: string;
+};
+type Exclusao = { tipo: "copo"; copo: CopoAdmin } | { tipo: "mensagem"; mensagem: MensagemAdmin } | { tipo: "todos" };
 
-async function chamar<T>(senha: string, corpo: object, signal?: AbortSignal) {
+async function chamar<T>(corpo: object, signal?: AbortSignal) {
   const resposta = await fetch("/api/admin", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-admin-key": senha },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corpo),
     signal,
   });
@@ -32,32 +39,41 @@ async function chamar<T>(senha: string, corpo: object, signal?: AbortSignal) {
 }
 
 export default function Admin() {
-  const [senha, setSenha] = useState("");
   const [estado, setEstado] = useState<Estado | null>(null);
   const [copoMl, setCopoMl] = useState("");
   const [estoque, setEstoque] = useState("");
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [listaCompleta, setListaCompleta] = useState(false);
+  const [mensagensCompletas, setMensagensCompletas] = useState(false);
+  const [conviteVisivel, setConviteVisivel] = useState("");
   const [exclusao, setExclusao] = useState<Exclusao | null>(null);
   const [confirmacao, setConfirmacao] = useState("");
   const operacao = useRef(false);
   const gatilho = useRef<HTMLButtonElement | null>(null);
   const tituloCopos = useRef<HTMLHeadingElement>(null);
+  const tituloMensagens = useRef<HTMLHeadingElement>(null);
+
+  function mostrarEstado(dados: Estado) {
+    setEstado(dados);
+    setCopoMl(String(dados.ajustes.copoMl));
+    setEstoque(String(dados.ajustes.estoqueLitros));
+  }
 
   useEffect(() => {
-    const salva = sessionStorage.getItem(CHAVE_SENHA);
-    if (!salva) return;
+    try {
+      sessionStorage.removeItem("dashboard-alcoolico:admin");
+    } catch {}
     const controle = new AbortController();
-    chamar<Estado>(salva, { acao: "listar" }, controle.signal)
+    chamar<Estado>({ acao: "listar" }, controle.signal)
       .then((dados) => {
-        if (controle.signal.aborted || operacao.current) return;
-        setEstado(dados);
-        setSenha(salva);
-        setCopoMl(String(dados.ajustes.copoMl));
-        setEstoque(String(dados.ajustes.estoqueLitros));
+        if (!controle.signal.aborted && !operacao.current) mostrarEstado(dados);
       })
-      .catch(() => { if (!controle.signal.aborted && !operacao.current) sessionStorage.removeItem(CHAVE_SENHA); });
+      .catch((erro) => {
+        if (!controle.signal.aborted && !operacao.current && erro instanceof ErroResposta && erro.status === 503) {
+          setMensagem({ texto: erro.message, erro: true });
+        }
+      });
     return () => controle.abort();
   }, []);
 
@@ -69,6 +85,7 @@ export default function Admin() {
     try {
       await acao();
     } catch (erro) {
+      if (erro instanceof ErroResposta && erro.status === 401) setEstado(null);
       setMensagem({ texto: erro instanceof TypeError ? "Confira a conexão e tente novamente." : (erro as Error).message, erro: true });
     } finally {
       operacao.current = false;
@@ -80,19 +97,40 @@ export default function Admin() {
     evento.preventDefault();
     const chave = String(new FormData(evento.currentTarget).get("senha") ?? "");
     void executar(async () => {
-      const dados = await chamar<Estado>(chave, { acao: "listar" });
-      setEstado(dados);
-      setSenha(chave);
-      setCopoMl(String(dados.ajustes.copoMl));
-      setEstoque(String(dados.ajustes.estoqueLitros));
-      sessionStorage.setItem(CHAVE_SENHA, chave);
+      mostrarEstado(await chamar<Estado>({ acao: "entrar", senha: chave }));
     });
+  }
+
+  function sair() {
+    void executar(async () => {
+      await chamar({ acao: "sair" });
+      setEstado(null);
+      setConviteVisivel("");
+    });
+  }
+
+  function atualizar() {
+    void executar(async () => {
+      mostrarEstado(await chamar<Estado>({ acao: "listar" }));
+      setMensagem({ texto: "Listas atualizadas." });
+    });
+  }
+
+  async function copiarConvite() {
+    if (!estado) return;
+    const url = new URL(estado.convite, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setMensagem({ texto: "Convite copiado." });
+    } catch {
+      setConviteVisivel(url);
+    }
   }
 
   function salvar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     void executar(async () => {
-      const { ajustes } = await chamar<{ ajustes: Ajustes }>(senha, { acao: "ajustes", copoMl: Number(copoMl), estoqueLitros: Number(estoque) });
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "ajustes", copoMl: Number(copoMl), estoqueLitros: Number(estoque) });
       setEstado((anterior) => anterior && { ...anterior, ajustes });
       setMensagem({ texto: "Ajustes salvos." });
     });
@@ -100,7 +138,7 @@ export default function Admin() {
 
   function liberarReserva() {
     void executar(async () => {
-      const { ajustes } = await chamar<{ ajustes: Ajustes }>(senha, { acao: "liberarReserva" });
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "liberarReserva" });
       setEstado((anterior) => anterior && { ...anterior, ajustes });
       setMensagem({ texto: `Reserva liberada. Estoque disponível para o evento: ${num(ajustes.estoqueLitros + RESERVA_LITROS)} L.` });
     });
@@ -118,17 +156,25 @@ export default function Admin() {
     setExclusao(null);
     void executar(async () => {
       if (acao.tipo === "todos") {
-        await chamar(senha, { acao: "apagarTudo", confirmacao });
+        await chamar({ acao: "apagarTudo", confirmacao });
         setEstado((anterior) => anterior && {
-          ...anterior, copos: [], participantes: 0, ajustes: { ...anterior.ajustes, reservaLiberada: false },
+          ...anterior, copos: [], mensagens: [], participantes: 0, ajustes: { ...anterior.ajustes, reservaLiberada: false },
         });
         setMensagem({ texto: "Participantes, copos e selfies apagados." });
-      } else {
-        const { ok } = await chamar<{ ok: boolean }>(senha, { acao: "apagarCopo", id: acao.copo.id });
-        setEstado((anterior) => anterior && { ...anterior, copos: anterior.copos.filter((copo) => copo.id !== acao.copo.id) });
+      } else if (acao.tipo === "copo") {
+        const { ok } = await chamar<{ ok: boolean }>({ acao: "apagarCopo", id: acao.copo.id });
+        setEstado((anterior) => anterior && {
+          ...anterior, copos: anterior.copos.filter((copo) => copo.id !== acao.copo.id),
+          mensagens: anterior.mensagens.filter((m) => m.copoId !== acao.copo.id),
+        });
         setMensagem({ texto: ok ? "Copo apagado." : "Este copo já havia sido removido." });
+        tituloCopos.current?.focus();
+      } else {
+        const { ok } = await chamar<{ ok: boolean }>({ acao: "apagarMensagem", id: acao.mensagem.id });
+        setEstado((anterior) => anterior && { ...anterior, mensagens: anterior.mensagens.filter((m) => m.id !== acao.mensagem.id) });
+        setMensagem({ texto: ok ? "Mensagem removida do feed." : "Esta mensagem já havia sido removida." });
+        tituloMensagens.current?.focus();
       }
-      tituloCopos.current?.focus();
     });
   }
 
@@ -157,8 +203,23 @@ export default function Admin() {
   return (
     <main className="mx-auto w-full max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
       <header className="space-y-2 border-b border-border pb-4">
-        {retorno}<h1 className="text-[28px]/[34px] font-[650] tracking-tight">Administração</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <a href={estado.painel} className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "-ml-2 px-2")}>
+            <ArrowLeft className="size-5" aria-hidden="true" /> Abrir painel
+          </a>
+          <Button type="button" variant="ghost" size="touch" onClick={sair} disabled={ocupado}>Sair da administração</Button>
+        </div>
+        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Administração</h1>
         <p className="text-sm text-muted-foreground tabular-nums">{num(estado.participantes)} participantes · {num(estado.copos.length)} copos registrados</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="touch" onClick={atualizar} disabled={ocupado}>
+            <RefreshCw className="size-4" aria-hidden="true" /> Atualizar listas
+          </Button>
+          <Button type="button" variant="outline" size="touch" onClick={() => void copiarConvite()}>
+            <Link2 className="size-4" aria-hidden="true" /> Copiar convite
+          </Button>
+        </div>
+        {conviteVisivel && <Input aria-label="Link de convite" value={conviteVisivel} readOnly onFocus={(e) => e.currentTarget.select()} />}
       </header>
       {aviso}
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)] lg:grid-rows-[auto_1fr]">
@@ -216,11 +277,55 @@ export default function Admin() {
         </Card>
       </div>
 
+      <Card className="min-w-0 border border-border ring-0" role="region" aria-labelledby="mensagens-admin">
+        <CardHeader>
+          <h2 id="mensagens-admin" ref={tituloMensagens} tabIndex={-1} className="text-lg font-semibold">Recados e comentários</h2>
+          <p className="text-sm text-muted-foreground">Moderação do feed da festa.</p>
+        </CardHeader>
+        <CardContent>
+          {estado.mensagens.length ? (
+            <ul id="lista-mensagens-admin" className="divide-y divide-border">
+              {(mensagensCompletas ? estado.mensagens : estado.mensagens.slice(0, 8)).map((m) => (
+                <li key={m.id} className="flex items-start gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="wrap-anywhere text-sm font-medium">{m.nome}</p>
+                    <p className="wrap-anywhere whitespace-pre-wrap text-sm">{m.texto}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {m.copoId ? "Comentário" : "Recado"} · <time dateTime={m.criadoEm}>{hora(m.criadoEm)}</time>
+                    </p>
+                  </div>
+                  <Button type="button" size="touch" variant="ghost"
+                    aria-label={`Apagar ${m.copoId ? "comentário" : "recado"} de ${m.nome}`} disabled={ocupado}
+                    className="size-11 shrink-0 px-0 text-error hover:text-error"
+                    onClick={(e) => abrirExclusao({ tipo: "mensagem", mensagem: m }, e.currentTarget)}>
+                    <Trash2 className="size-5" aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">Nenhuma mensagem no feed.</p>}
+          {estado.mensagens.length > 8 && (
+            <Button type="button" variant="ghost" size="touch" aria-expanded={mensagensCompletas}
+              aria-controls="lista-mensagens-admin" onClick={() => setMensagensCompletas(!mensagensCompletas)}>
+              {mensagensCompletas ? "Ver menos mensagens" : `Ver as ${num(estado.mensagens.length)} mensagens`}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
       <AlertDialog open={exclusao !== null} onOpenChange={(aberto) => { if (!aberto) setExclusao(null); }}>
         <AlertDialogContent finalFocus={gatilho} className="w-[calc(100%-2rem)] motion-reduce:animate-none">
           <AlertDialogHeader>
-            <AlertDialogTitle>{exclusao?.tipo === "copo" ? "Apagar este copo?" : "Apagar todos os dados?"}</AlertDialogTitle>
-            <AlertDialogDescription>{exclusao?.tipo === "copo" ? `O copo de ${exclusao.copo.nome}, registrado às ${hora(exclusao.copo.criadoEm)}, e sua selfie serão removidos.` : "Todos os participantes, copos e selfies da festa serão removidos de forma definitiva."}</AlertDialogDescription>
+            <AlertDialogTitle>
+              {exclusao?.tipo === "copo" ? "Apagar este copo?" : exclusao?.tipo === "mensagem" ? "Apagar esta mensagem?" : "Apagar todos os dados?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {exclusao?.tipo === "copo"
+                ? `O copo de ${exclusao.copo.nome}, registrado às ${hora(exclusao.copo.criadoEm)}, e sua selfie serão removidos.`
+                : exclusao?.tipo === "mensagem"
+                  ? `A mensagem de ${exclusao.mensagem.nome} será removida do feed.`
+                  : "Participantes, copos, fotos e mensagens da festa serão removidos de forma definitiva."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {exclusao?.tipo === "todos" && <Field className="gap-2"><FieldLabel htmlFor="confirmar-exclusao">Digite APAGAR TUDO para confirmar</FieldLabel><Input id="confirmar-exclusao" className="h-11 text-base md:text-base" autoComplete="off" value={confirmacao} onChange={(evento) => setConfirmacao(evento.target.value)} /></Field>}
           <AlertDialogFooter><AlertDialogCancel size="touch">Cancelar</AlertDialogCancel><AlertDialogAction size="touch" variant="destructive" disabled={exclusao?.tipo === "todos" && confirmacao !== "APAGAR TUDO"} onClick={excluir}>Apagar</AlertDialogAction></AlertDialogFooter>

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, Check, CircleAlert } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { LogoChoppBi } from "@/components/IconesChopp";
@@ -38,6 +39,7 @@ function CadastroConteudo() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [validar, setValidar] = useState(false);
+  const [recuperando, setRecuperando] = useState(false);
   const [conflito, setConflito] = useState(false);
   const [codigo, setCodigo] = useState("");
   const [semConvite, setSemConvite] = useState(false);
@@ -90,8 +92,16 @@ function CadastroConteudo() {
   const erroNome = validar && nome.trim().length < 2;
   const erroArea = validar && areaDigitada.length < 2;
 
+  function mudarModo(recuperar: boolean) {
+    setRecuperando(recuperar);
+    setConflito(false);
+    setCodigo("");
+    setErro("");
+    setValidar(false);
+  }
+
   async function enviarCadastro() {
-    if (!aceito || envio.current) return;
+    if (envio.current || (recuperando ? !codigo.trim() : !aceito)) return;
     setValidar(true);
     setErro("");
 
@@ -110,7 +120,11 @@ function CadastroConteudo() {
       const resposta = await fetch("/api/participantes", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-envio-id": tentativa.current.id },
-        body: JSON.stringify({ nome: nomeDigitado, area: areaDigitada, codigo: conflito ? codigo.trim() : undefined }),
+        body: JSON.stringify({
+          nome: nomeDigitado,
+          area: areaDigitada,
+          ...(recuperando && { acao: "recuperar", codigo: codigo.trim() }),
+        }),
       });
 
       if (resposta.status === 409) {
@@ -119,10 +133,10 @@ function CadastroConteudo() {
           erro?: string;
         } | null;
         setConflito(Boolean(dadosConflito?.conflito));
-        setCodigo("");
+        if (dadosConflito?.conflito) setRecuperando(true);
         envio.current = false;
         setEnviando(false);
-        if (conflito || !dadosConflito?.conflito) setErro(dadosConflito?.erro ?? "Tente entrar novamente.");
+        if (recuperando || !dadosConflito?.conflito) setErro(dadosConflito?.erro ?? "Tente entrar novamente.");
         return;
       }
 
@@ -152,8 +166,12 @@ function CadastroConteudo() {
       </header>
 
       <div className="mt-7 space-y-2">
-        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Cadastro na festa</h1>
-        <p className="text-muted-foreground">Entre uma vez só — seu acesso fica salvo no celular.</p>
+        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">
+          {recuperando ? "Recuperar perfil" : "Cadastro na festa"}
+        </h1>
+        <p className="text-muted-foreground">
+          {recuperando ? "Informe o nome, a equipe e o código do seu perfil." : "Entre uma vez só. Seu acesso fica salvo no celular."}
+        </p>
       </div>
 
       {token === undefined || (token && !verificado) ? (
@@ -168,10 +186,14 @@ function CadastroConteudo() {
         </Alert>
       ) : (
         <form onSubmit={enviar} noValidate className="mt-6 space-y-6" aria-busy={enviando}>
+          <Button type="button" variant="outline" size="touch" className="w-full" disabled={enviando}
+            onClick={() => mudarModo(!recuperando)}>
+            {recuperando ? "Voltar ao cadastro" : "Já tenho cadastro"}
+          </Button>
           {cadastroInvalido && (
             <Alert className="rounded-lg p-3">
               <CircleAlert />
-              <AlertDescription>Cadastre-se novamente para registrar copos neste dispositivo.</AlertDescription>
+              <AlertDescription>Recupere seu perfil ou faça um novo cadastro neste aparelho.</AlertDescription>
             </Alert>
           )}
 
@@ -184,7 +206,6 @@ function CadastroConteudo() {
                 onChange={(evento) => {
                   setNome(evento.target.value);
                   setConflito(false);
-                  setCodigo("");
                 }}
                 autoComplete="given-name"
                 maxLength={40}
@@ -211,7 +232,6 @@ function CadastroConteudo() {
                         onClick={() => {
                           setArea(opcao);
                           setConflito(false);
-                          setCodigo("");
                         }}
                         className={cn(
                           "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -236,13 +256,11 @@ function CadastroConteudo() {
                 onInputValueChange={(val) => {
                   setArea(val);
                   setConflito(false);
-                  setCodigo("");
                 }}
                 onValueChange={(selecao) => {
                   if (selecao) {
                     setArea(selecao);
                     setConflito(false);
-                    setCodigo("");
                   }
                 }}
               >
@@ -274,51 +292,33 @@ function CadastroConteudo() {
             </Field>
           </div>
 
-          <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4 focus-within:border-ring">
-            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="foto-aviso" />
-            <span className="space-y-1">
-              <span id="aceite-titulo" className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
-              <span id="foto-aviso" className="block text-sm leading-5 text-muted-foreground">
-                Seu nome e suas selfies aparecem no painel, no feed e na evolução. Os dados serão apagados após a festa.
+          {recuperando ? (
+            <div className="space-y-3">
+              {conflito && !erro && <p role="status" className="text-sm font-semibold">Cadastro já encontrado</p>}
+              <Field className="gap-2">
+                <FieldLabel htmlFor="codigo-recuperacao">Código de recuperação</FieldLabel>
+                <Input id="codigo-recuperacao" value={codigo} onChange={(e) => setCodigo(e.target.value)}
+                  maxLength={48} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                  aria-describedby="codigo-ajuda" required className="h-12 bg-card px-3 text-base md:text-base" />
+                <FieldDescription id="codigo-ajuda">No aparelho em que você já entrou, abra Meu perfil → Código de recuperação.</FieldDescription>
+              </Field>
+            </div>
+          ) : (
+            <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4 focus-within:border-ring">
+              <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="foto-aviso" />
+              <span className="space-y-1">
+                <span id="aceite-titulo" className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
+                <span id="foto-aviso" className="block text-sm leading-5 text-muted-foreground">
+                  Seu nome e suas selfies aparecem no painel, no feed e na evolução. Os dados serão apagados após a festa.
+                </span>
               </span>
-            </span>
-          </label>
-
-          {conflito && (
-            <Alert className="rounded-xl border-primary/50 bg-card p-4" role="region" aria-label="Confirmar conta existente">
-              <CircleAlert className="text-primary" aria-hidden="true" />
-              <AlertTitle>Cadastro já encontrado</AlertTitle>
-              <AlertDescription className="space-y-3">
-                <p>Se esse perfil é seu, abra o código de recuperação em Meu perfil no outro aparelho.</p>
-                <Field className="gap-2">
-                  <FieldLabel htmlFor="codigo-recuperacao">Código de recuperação</FieldLabel>
-                  <Input id="codigo-recuperacao" value={codigo} onChange={(e) => setCodigo(e.target.value)}
-                    maxLength={48} autoCapitalize="characters" autoComplete="off" spellCheck={false}
-                    className="h-12 bg-background px-3 text-base md:text-base" />
-                </Field>
-                <div>
-                  <Button
-                    type="button"
-                    size="touch"
-                    variant="outline"
-                    disabled={enviando}
-                    onClick={() => {
-                      setConflito(false);
-                      setCodigo("");
-                      document.getElementById("nome")?.focus();
-                    }}
-                  >
-                    Usar outro nome
-                  </Button>
-                </div>
-              </AlertDescription>
-            </Alert>
+            </label>
           )}
 
           {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
 
-          <Button type="submit" size="action" disabled={!aceito || enviando || (conflito && !codigo.trim())} className="w-full">
-            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>{conflito ? "Recuperar meu perfil" : "Entrar na dinâmica"} <ArrowRight className="size-5" aria-hidden="true" /></>}
+          <Button type="submit" size="action" disabled={enviando || (recuperando ? !codigo.trim() : !aceito)} className="w-full">
+            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>{recuperando ? "Recuperar meu perfil" : "Entrar na dinâmica"} <ArrowRight className="size-5" aria-hidden="true" /></>}
           </Button>
         </form>
       )}
@@ -326,6 +326,7 @@ function CadastroConteudo() {
       <footer className="mt-6 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
         <p>Beba com moderação. Se for dirigir, chame um carro.</p>
         <Creditos />
+        <Link href="/admin" className="inline-flex min-h-11 items-center underline underline-offset-4">Acesso da organização</Link>
       </footer>
     </main>
   );
