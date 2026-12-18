@@ -1,4 +1,4 @@
-import { JANELA_RITMO_MIN } from "./config";
+import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, RESERVA_LITROS } from "./config";
 import { contagensVazias } from "./reacoes";
 import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, TipoReacao } from "./types";
 
@@ -28,7 +28,8 @@ export function calcularDashboard(
   ajustes: Ajustes,
   agora = Date.now(),
 ) {
-  const litrosPorCopo = ajustes.copoMl / 1000;
+  const volumeMl = (c: Copo) => c.volumeMl ?? ajustes.copoMl;
+  const somarVolume = (lista: Copo[]) => lista.reduce((total, c) => total + volumeMl(c), 0);
   const porPessoa = new Map<string, Copo[]>();
   for (const c of copos) {
     const lista = porPessoa.get(c.participanteId) ?? [];
@@ -43,9 +44,10 @@ export function calcularDashboard(
   const coposJanela = copos.filter((c) => ts(c) >= inicioJanela);
   const ritmoHora = (coposJanela.length * 60) / JANELA_RITMO_MIN;
   const ativos = new Set(coposJanela.map((c) => c.participanteId)).size;
-  const litros = copos.length * litrosPorCopo;
-  const estoqueRestanteL = Math.max(0, ajustes.estoqueLitros - litros);
-  const litrosPorHora = ritmoHora * litrosPorCopo;
+  const litros = somarVolume(copos) / 1000;
+  const estoqueLitros = ajustes.estoqueLitros + (ajustes.reservaLiberada ? RESERVA_LITROS : 0);
+  const estoqueRestanteL = Math.max(0, estoqueLitros - litros);
+  const litrosPorHora = (somarVolume(coposJanela) / 1000) * (60 / JANELA_RITMO_MIN);
   const fimPrevisto =
     estoqueRestanteL > 0 && litrosPorHora > 0
       ? new Date(agora + (estoqueRestanteL / litrosPorHora) * 60 * MIN).toISOString()
@@ -63,9 +65,9 @@ export function calcularDashboard(
         nome: p.nome,
         area: p.area,
         copos: meus.length,
-        litros: meus.length * litrosPorCopo,
+        litros: somarVolume(meus) / 1000,
         ultimoCopo: ultimo?.criadoEm ?? null,
-        foto: fotoUrl(comFoto?.foto ?? null),
+        foto: fotoUrl(p.fotoPerfil ?? comFoto?.foto ?? null),
         naJanela: meus.filter((c) => ts(c) >= inicioJanela).length,
       };
     })
@@ -78,13 +80,15 @@ export function calcularDashboard(
     );
 
   // ---- Por área (agrupa grafias diferentes: "TI", "ti", "T.I.")
-  const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number }>();
+  const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number; volumeMl: number }>();
   for (const p of participantes) {
     const k = chaveArea(p.area) || "semarea";
-    const g = grupos.get(k) ?? { nomes: new Map(), pessoas: 0, copos: 0 };
+    const g = grupos.get(k) ?? { nomes: new Map(), pessoas: 0, copos: 0, volumeMl: 0 };
     g.nomes.set(p.area, (g.nomes.get(p.area) ?? 0) + 1);
     g.pessoas += 1;
-    g.copos += porPessoa.get(p.id)?.length ?? 0;
+    const meus = porPessoa.get(p.id) ?? [];
+    g.copos += meus.length;
+    g.volumeMl += somarVolume(meus);
     grupos.set(k, g);
   }
   const areas = [...grupos.values()]
@@ -92,27 +96,29 @@ export function calcularDashboard(
       area: [...g.nomes.entries()].sort((a, b) => b[1] - a[1])[0][0],
       pessoas: g.pessoas,
       copos: g.copos,
-      litros: g.copos * litrosPorCopo,
+      litros: g.volumeMl / 1000,
       mediaPorPessoa: g.copos / g.pessoas,
     }))
     .sort((a, b) => b.copos - a.copos || b.mediaPorPessoa - a.mediaPorPessoa);
 
   // ---- Série temporal em baldes de 15 min
-  const BALDE = 15 * MIN;
+  const BALDE = INTERVALO_SERIE_MIN * MIN;
   const serie: { t: string; copos: number; acumulado: number; litros: number }[] = [];
   if (copos.length) {
     const inicio = Math.floor(ts(copos[0]) / BALDE) * BALDE;
     const fim = Math.max(agora, ts(copos[copos.length - 1]));
     let acumulado = 0;
+    let volumeAcumulado = 0;
     let i = 0;
     for (let t = inicio; t <= fim; t += BALDE) {
       let n = 0;
       while (i < copos.length && ts(copos[i]) < t + BALDE) {
         n++;
+        volumeAcumulado += volumeMl(copos[i]);
         i++;
       }
       acumulado += n;
-      serie.push({ t: new Date(t).toISOString(), copos: n, acumulado, litros: acumulado * litrosPorCopo });
+      serie.push({ t: new Date(t).toISOString(), copos: n, acumulado, litros: volumeAcumulado / 1000 });
     }
   }
 
@@ -147,7 +153,7 @@ export function calcularDashboard(
       ativos,
       ritmoHora,
       mediaPorPessoa: bebedores ? copos.length / bebedores : 0,
-      estoqueLitros: ajustes.estoqueLitros,
+      estoqueLitros,
       estoqueRestanteL,
       fimPrevisto,
       primeiroCopo: copos[0]?.criadoEm ?? null,
@@ -249,6 +255,7 @@ export function calcularFeed(
   const pessoa = new Map(participantes.map((p) => [p.id, p]));
   const porPessoa = new Map<string, Copo[]>();
   const avatarPorPessoa = new Map<string, string | null>();
+  const avatarDe = (id: string) => fotoUrl(pessoa.get(id)?.fotoPerfil ?? null) ?? avatarPorPessoa.get(id) ?? null;
   const ordem = new Map<string, number>();
 
   for (const c of copos) {
@@ -280,7 +287,7 @@ export function calcularFeed(
         participanteId: m.participanteId,
         nome: autor?.nome ?? "?",
         area: autor?.area ?? "",
-        avatar: avatarPorPessoa.get(m.participanteId) ?? null,
+        avatar: avatarDe(m.participanteId),
         texto: m.texto,
         criadoEm: m.criadoEm,
       });
@@ -299,7 +306,7 @@ export function calcularFeed(
       participanteId: c.participanteId,
       nome: autor?.nome ?? "?",
       area: autor?.area ?? "",
-      avatar: avatarPorPessoa.get(c.participanteId) ?? null,
+      avatar: avatarDe(c.participanteId),
       n: ordem.get(c.id) ?? 1,
       foto: fotoUrl(c.foto),
       legenda: c.legenda ?? null,
@@ -319,7 +326,7 @@ export function calcularFeed(
       participanteId: m.participanteId,
       nome: autor?.nome ?? "?",
       area: autor?.area ?? "",
-      avatar: avatarPorPessoa.get(m.participanteId) ?? null,
+      avatar: avatarDe(m.participanteId),
       texto: m.texto,
       criadoEm: m.criadoEm,
       contagens,

@@ -2,22 +2,31 @@ export type Participante = {
   id: string;
   nome: string;
   area: string;
+  fotoPerfil?: string | null;
   criadoEm: string; // ISO
 };
 
 export type ParticipanteComToken = Participante & { token: string };
+
+export type InscricaoPush = {
+  participanteId: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+};
 
 export type Copo = {
   id: string;
   participanteId: string;
   foto: string | null; // chave da foto (servida por /api/fotos/<chave>)
   legenda?: string | null;
+  volumeMl?: number | null;
   criadoEm: string; // ISO
 };
 
 export type Ajustes = {
   copoMl: number;
   estoqueLitros: number;
+  reservaLiberada: boolean;
 };
 
 export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino";

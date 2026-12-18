@@ -1,4 +1,4 @@
-import { comErros } from "@/lib/api";
+import { comAcessoEvento } from "@/lib/api";
 import { db } from "@/lib/db";
 import { ehTipoReacao } from "@/lib/reacoes";
 import { resumirReacoes } from "@/lib/stats";
@@ -26,4 +26,4 @@ async function _POST(req: Request) {
   return Response.json({ ativo, ...resumirReacoes(reacoes, eu.id) });
 }
 
-export const POST = comErros(_POST);
+export const POST = comAcessoEvento(_POST);

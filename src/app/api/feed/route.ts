@@ -1,4 +1,4 @@
-import { comErros } from "@/lib/api";
+import { comAcessoEvento } from "@/lib/api";
 import { db } from "@/lib/db";
 import { calcularFeed } from "@/lib/stats";
 
@@ -14,4 +14,4 @@ async function _GET(req: Request) {
   );
 }
 
-export const GET = comErros(_GET);
+export const GET = comAcessoEvento(_GET);

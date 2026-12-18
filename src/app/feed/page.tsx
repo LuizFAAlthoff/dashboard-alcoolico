@@ -17,21 +17,20 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
+import { ErroResposta, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
 import { REACOES } from "@/lib/reacoes";
 import type { FeedDados, ItemFeed } from "@/lib/stats";
 import type { AlvoReacao, TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const ATUALIZAR_MS = 5000;
-type FiltroFeed = "tudo" | "fotos" | "mensagens";
 
 export default function FeedPage() {
   const [dados, setDados] = useState<FeedDados | null>(null);
   const [pendentes, setPendentes] = useState<FeedDados | null>(null);
   const [offline, setOffline] = useState(false);
+  const [semConvite, setSemConvite] = useState(false);
   const [tentativa, setTentativa] = useState(0);
-  const [filtro, setFiltro] = useState<FiltroFeed>("tudo");
   const [texto, setTexto] = useState("");
   const [enviandoMsg, setEnviandoMsg] = useState(false);
   const [erroAcao, setErroAcao] = useState("");
@@ -57,7 +56,11 @@ export default function FeedPage() {
   useEffect(() => {
     const controle = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let buscando = false;
+    let bloqueado = false;
     async function buscar() {
+      if (document.hidden || buscando || bloqueado || controle.signal.aborted) return;
+      buscando = true;
       try {
         const feed = await carregar(controle.signal);
         if (!controle.signal.aborted) {
@@ -73,17 +76,34 @@ export default function FeedPage() {
             setPendentes(null);
           }
           setOffline(false);
+          setSemConvite(false);
         }
-      } catch {
-        if (!controle.signal.aborted) setOffline(true);
+      } catch (erro) {
+        if (controle.signal.aborted) return;
+        if (erro instanceof ErroResposta && erro.status === 403) {
+          bloqueado = true;
+          setSemConvite(true);
+          setDados(null);
+          setPendentes(null);
+          setOffline(false);
+        } else {
+          setOffline(true);
+        }
       } finally {
-        if (!controle.signal.aborted) timer = setTimeout(buscar, ATUALIZAR_MS);
+        buscando = false;
+        if (!controle.signal.aborted && !document.hidden && !bloqueado) timer = setTimeout(buscar, ATUALIZAR_MS);
       }
     }
+    function aoMudarVisibilidade() {
+      clearTimeout(timer);
+      void buscar();
+    }
+    document.addEventListener("visibilitychange", aoMudarVisibilidade);
     void buscar();
     return () => {
       controle.abort();
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", aoMudarVisibilidade);
     };
   }, [carregar, tentativa, token]);
 
@@ -221,14 +241,6 @@ export default function FeedPage() {
     }
   }
 
-  const itensFiltrados = dados
-    ? dados.itens.filter((item) => {
-        if (filtro === "fotos") return item.tipo === "copo" && !!item.foto;
-        if (filtro === "mensagens") return item.tipo === "mensagem";
-        return true;
-      })
-    : [];
-
   return (
     <main className="mx-auto w-full max-w-[820px] space-y-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
@@ -247,7 +259,7 @@ export default function FeedPage() {
                 )}
               >
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
+                {semConvite ? "Acesso pelo convite" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
               </span>
               {dados && (
                 <time className="tabular-nums" dateTime={dados.agora}>
@@ -329,45 +341,11 @@ export default function FeedPage() {
         </Alert>
       )}
 
-      {/* Filtros */}
-      {dados && (
-        <div
-          role="group"
-          aria-label="Filtrar feed"
-          className="segmented-track flex w-full flex-nowrap bg-card/90 sm:w-fit"
-        >
-          <button
-            type="button"
-            aria-pressed={filtro === "tudo"}
-            onClick={() => setFiltro("tudo")}
-            className="segmented-item min-h-11 flex-auto px-2.5 text-[13px] tabular-nums text-muted-foreground hover:text-foreground aria-pressed:text-[#0b0d12] forced-colors:aria-pressed:text-[HighlightText] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[360px]:px-3.5 sm:flex-none sm:px-4 sm:text-sm"
-          >
-            Tudo
-          </button>
-          <button
-            type="button"
-            aria-pressed={filtro === "fotos"}
-            onClick={() => setFiltro("fotos")}
-            className="segmented-item min-h-11 flex-auto px-2.5 text-[13px] tabular-nums text-muted-foreground hover:text-foreground aria-pressed:text-[#0b0d12] forced-colors:aria-pressed:text-[HighlightText] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[360px]:px-3.5 sm:flex-none sm:px-4 sm:text-sm"
-          >
-            Fotos ({num(dados.totalFotos)})
-          </button>
-          <button
-            type="button"
-            aria-pressed={filtro === "mensagens"}
-            onClick={() => setFiltro("mensagens")}
-            className="segmented-item min-h-11 flex-auto px-2.5 text-[13px] tabular-nums text-muted-foreground hover:text-foreground aria-pressed:text-[#0b0d12] forced-colors:aria-pressed:text-[HighlightText] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[360px]:px-3.5 sm:flex-none sm:px-4 sm:text-sm"
-          >
-            Mensagens ({num(dados.totalMensagens)})
-          </button>
-        </div>
-      )}
-
       {/* Lista do Feed */}
       {dados ? (
-        itensFiltrados.length ? (
+        dados.itens.length ? (
           <ul className="space-y-3.5">
-            {itensFiltrados.map((item) => (
+            {dados.itens.map((item) => (
               <li key={`${item.tipo}-${item.id}`}>
                 <CardItemFeed
                   item={item}
@@ -384,15 +362,17 @@ export default function FeedPage() {
             <EmptyHeader>
               <h2 className="text-lg font-semibold">Nada por aqui ainda</h2>
               <EmptyDescription>
-                {filtro === "fotos"
-                  ? "As selfies da festa aparecem aqui assim que alguém registrar um copo."
-                  : filtro === "mensagens"
-                    ? "Nenhuma mensagem enviada ainda. Mande o primeiro recado acima!"
-                    : "Registre o primeiro copo ou mande uma mensagem para abrir o feed."}
+                Registre o primeiro copo ou mande um recado.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
         )
+      ) : semConvite ? (
+        <Alert className="p-4">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Acesse pelo convite</AlertTitle>
+          <AlertDescription>Abra o link enviado pela organização para ver o feed.</AlertDescription>
+        </Alert>
       ) : offline ? (
         <Alert variant="destructive" className="p-4">
           <CircleAlert aria-hidden="true" />

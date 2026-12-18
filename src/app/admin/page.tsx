@@ -12,10 +12,11 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { hora, lerResposta, num } from "@/lib/cliente";
+import { RESERVA_LITROS } from "@/lib/config";
 import type { Ajustes } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type CopoAdmin = { id: string; nome: string; foto: string | null; criadoEm: string };
+type CopoAdmin = { id: string; nome: string; foto: string | null; criadoEm: string; volumeMl?: number | null };
 type Estado = { ajustes: Ajustes; participantes: number; copos: CopoAdmin[] };
 type Exclusao = { tipo: "copo"; copo: CopoAdmin } | { tipo: "todos" };
 const CHAVE_SENHA = "dashboard-alcoolico:admin";
@@ -77,12 +78,14 @@ export default function Admin() {
 
   function entrar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    const chave = String(new FormData(evento.currentTarget).get("senha") ?? "");
     void executar(async () => {
-      const dados = await chamar<Estado>(senha, { acao: "listar" });
+      const dados = await chamar<Estado>(chave, { acao: "listar" });
       setEstado(dados);
+      setSenha(chave);
       setCopoMl(String(dados.ajustes.copoMl));
       setEstoque(String(dados.ajustes.estoqueLitros));
-      sessionStorage.setItem(CHAVE_SENHA, senha);
+      sessionStorage.setItem(CHAVE_SENHA, chave);
     });
   }
 
@@ -92,6 +95,14 @@ export default function Admin() {
       const { ajustes } = await chamar<{ ajustes: Ajustes }>(senha, { acao: "ajustes", copoMl: Number(copoMl), estoqueLitros: Number(estoque) });
       setEstado((anterior) => anterior && { ...anterior, ajustes });
       setMensagem({ texto: "Ajustes salvos." });
+    });
+  }
+
+  function liberarReserva() {
+    void executar(async () => {
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>(senha, { acao: "liberarReserva" });
+      setEstado((anterior) => anterior && { ...anterior, ajustes });
+      setMensagem({ texto: `Reserva liberada. Estoque disponível para o evento: ${num(ajustes.estoqueLitros + RESERVA_LITROS)} L.` });
     });
   }
 
@@ -108,7 +119,9 @@ export default function Admin() {
     void executar(async () => {
       if (acao.tipo === "todos") {
         await chamar(senha, { acao: "apagarTudo", confirmacao });
-        setEstado((anterior) => anterior && { ...anterior, copos: [], participantes: 0 });
+        setEstado((anterior) => anterior && {
+          ...anterior, copos: [], participantes: 0, ajustes: { ...anterior.ajustes, reservaLiberada: false },
+        });
         setMensagem({ texto: "Participantes, copos e selfies apagados." });
       } else {
         const { ok } = await chamar<{ ok: boolean }>(senha, { acao: "apagarCopo", id: acao.copo.id });
@@ -133,7 +146,7 @@ export default function Admin() {
       <div><h1 className="text-[28px]/[34px] font-[650] tracking-tight">Administração</h1><p className="mt-1 text-muted-foreground">Acesso da organização da festa.</p></div>
       <Card className="border border-border ring-0"><CardContent>
         <form onSubmit={entrar} className="space-y-4" aria-busy={ocupado}>
-          <Field className="gap-2"><FieldLabel htmlFor="senha-admin">Senha de administração</FieldLabel><Input id="senha-admin" type="password" autoComplete="current-password" value={senha} onChange={(evento) => setSenha(evento.target.value)} required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+          <Field className="gap-2"><FieldLabel htmlFor="senha-admin">Senha de administração</FieldLabel><Input id="senha-admin" name="senha" type="password" autoComplete="current-password" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
           {aviso}
           <Button size="action" type="submit" disabled={ocupado} className="w-full">{ocupado && <Spinner aria-hidden="true" />}Entrar</Button>
         </form>
@@ -153,10 +166,22 @@ export default function Admin() {
             <CardHeader><h2 id="ajustes" className="text-lg font-semibold">Ajustes da festa</h2></CardHeader>
             <CardContent>
               <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-2" aria-busy={ocupado}>
-                <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Volume do copo (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={2000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
-                <Field className="gap-2"><FieldLabel htmlFor="estoque-litros">Estoque total (L)</FieldLabel><Input id="estoque-litros" value={estoque} onChange={(e) => setEstoque(e.target.value)} type="number" inputMode="decimal" min={0} max={100000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Copo normal (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={2000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="estoque-litros">Estoque inicial (L)</FieldLabel><Input id="estoque-litros" value={estoque} onChange={(e) => setEstoque(e.target.value)} type="number" inputMode="decimal" min={0} max={100000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Button size="action" type="submit" disabled={ocupado} className="sm:col-span-2 sm:justify-self-start">Salvar ajustes</Button>
               </form>
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4">
+                <p className="text-sm text-muted-foreground">
+                  {estado.ajustes.reservaLiberada
+                    ? `Reserva liberada · ${num(estado.ajustes.estoqueLitros + RESERVA_LITROS)} L no total`
+                    : `${RESERVA_LITROS} L em reserva`}
+                </p>
+                {!estado.ajustes.reservaLiberada && (
+                  <Button type="button" variant="outline" size="touch" disabled={ocupado} onClick={liberarReserva}>
+                    Liberar {RESERVA_LITROS} L
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
         <Card className="min-w-0 border border-border ring-0 lg:col-start-2 lg:row-span-2 lg:row-start-1" role="region" aria-labelledby="copos-admin">
@@ -171,7 +196,13 @@ export default function Admin() {
                       <img src={copo.foto} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
                     ) : <ImageIcon className="size-4" aria-hidden="true" />}
                   </span>
-                  <div className="min-w-0 flex-1"><p className="wrap-anywhere text-sm font-medium">{copo.nome}</p><time dateTime={copo.criadoEm} className="text-xs text-muted-foreground tabular-nums">{hora(copo.criadoEm)}</time></div>
+                  <div className="min-w-0 flex-1">
+                    <p className="wrap-anywhere text-sm font-medium">{copo.nome}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      <time dateTime={copo.criadoEm}>{hora(copo.criadoEm)}</time>
+                      {" · ≈ "}{num(copo.volumeMl ?? estado.ajustes.copoMl)} ml
+                    </p>
+                  </div>
                   <Button size="touch" type="button" variant="ghost" aria-label={`Apagar copo de ${copo.nome}`} disabled={ocupado} className="size-11 px-0 text-error hover:text-error" onClick={(e) => abrirExclusao({ tipo: "copo", copo }, e.currentTarget)}><Trash2 className="size-5" aria-hidden="true" /></Button>
                 </li>
               ))}

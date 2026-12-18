@@ -1,28 +1,32 @@
-import { comErros } from "@/lib/api";
+import { createHash } from "node:crypto";
+import { recuperacaoValida } from "@/lib/acesso-evento";
+import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
-
-const limpar = (s: unknown, max: number) =>
-  typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 async function _POST(req: Request) {
   const body = await req.json().catch(() => ({}));
-  const nome = limpar(body.nome, 40);
-  const area = limpar(body.area, 40);
-  const continuar = Boolean(body.continuar);
+  const nome = limparTexto(body.nome, 40);
+  const area = limparTexto(body.area, 40);
 
   if (nome.length < 2) return Response.json({ erro: "Informe seu nome." }, { status: 400 });
   if (area.length < 2) return Response.json({ erro: "Informe sua área ou time." }, { status: 400 });
 
-  const existente = await db.participantePorNomeArea(nome, area);
+  const envio = req.headers.get("x-envio-id");
+  if (envio !== null && !/^[0-9a-f]{32}$/.test(envio))
+    return Response.json({ erro: "Identificador de cadastro inválido." }, { status: 400 });
+  const tokenCadastro = envio ? createHash("sha256").update(`cadastro:${envio}`).digest("base64url") : undefined;
+  let existente = await db.participantePorNomeArea(nome, area);
+  if (!existente && !body.codigo) {
+    const p = await db.criarParticipante(nome, area, tokenCadastro);
+    if (p) return Response.json({ token: p.token, participante: { id: p.id, nome: p.nome, area: p.area } });
+    existente = await db.participantePorNomeArea(nome, area);
+  }
   if (existente) {
-    if (!continuar) {
-      const { copos } = await db.tudo();
-      const meusCopos = copos.filter((c) => c.participanteId === existente.id).length;
+    if (existente.token !== tokenCadastro && !recuperacaoValida(existente.token, body.codigo)) {
       return Response.json(
         {
           conflito: true,
-          erro: "Participante já cadastrado nesta área.",
-          participante: { nome: existente.nome, area: existente.area, copos: meusCopos },
+          erro: body.codigo ? "Código de recuperação incorreto." : "Já existe um perfil com esse nome e área.",
         },
         { status: 409 },
       );
@@ -34,8 +38,8 @@ async function _POST(req: Request) {
     });
   }
 
-  const p = await db.criarParticipante(nome, area);
-  return Response.json({ token: p.token, participante: { id: p.id, nome: p.nome, area: p.area } });
+  if (body.codigo) return Response.json({ erro: "Confira o nome e a área do seu perfil." }, { status: 404 });
+  return Response.json({ erro: "Tente entrar novamente." }, { status: 409 });
 }
 
-export const POST = comErros(_POST);
+export const POST = comAcessoEvento(_POST);

@@ -7,6 +7,10 @@ const COOKIE = "chopp_bi_token";
 const EVENTO_TOKEN = "chopp-bi:token";
 const DIAS_30 = 60 * 60 * 24 * 30;
 
+export function idEnvio() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function lerCookie(): string | null {
   if (typeof document === "undefined") return null;
   const partes = document.cookie ? document.cookie.split("; ") : [];
@@ -138,6 +142,12 @@ export const hora = (iso: string) =>
 export const num = (n: number, casas = 0) =>
   n.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
+export class ErroResposta extends Error {
+  constructor(public status: number, mensagem: string) {
+    super(mensagem);
+  }
+}
+
 /**
  * Lê a resposta de uma rota da API como JSON sem quebrar quando o corpo vem vazio ou em HTML
  * (ex.: erro 500 da plataforma ou 413 por foto grande). Lança Error com mensagem legível se !ok.
@@ -151,9 +161,9 @@ export async function lerResposta<T = Record<string, unknown>>(r: Response): Pro
     dados = null;
   }
   if (!r.ok) {
-    if (dados?.erro) throw new Error(dados.erro);
-    if (r.status === 413) throw new Error("A foto ficou grande demais para enviar. Tente de novo.");
-    throw new Error(`Erro no servidor (HTTP ${r.status}). Tente de novo em instantes.`);
+    if (dados?.erro) throw new ErroResposta(r.status, dados.erro);
+    if (r.status === 413) throw new ErroResposta(r.status, "A foto ficou grande demais para enviar. Tente de novo.");
+    throw new ErroResposta(r.status, `Erro no servidor (HTTP ${r.status}). Tente de novo em instantes.`);
   }
   if (dados === null) throw new Error("O servidor respondeu vazio. Tente de novo.");
   return dados;

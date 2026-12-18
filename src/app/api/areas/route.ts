@@ -1,4 +1,4 @@
-import { comErros } from "@/lib/api";
+import { comAcessoEvento } from "@/lib/api";
 import { db } from "@/lib/db";
 import { chaveArea } from "@/lib/stats";
 
@@ -18,4 +18,4 @@ async function _GET() {
   return Response.json(areas, { headers: { "Cache-Control": "no-store" } });
 }
 
-export const GET = comErros(_GET);
+export const GET = comAcessoEvento(_GET);
