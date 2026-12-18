@@ -34,6 +34,10 @@ export function caminhoConvite(destino: "/copo" | "/dashboard") {
   return `/api/evento?${parametros}`;
 }
 
+export function caminhoCompartilhamento() {
+  return chaveEvento() ? caminhoConvite("/copo") : "/";
+}
+
 export function codigoRecuperacao(token: string) {
   const codigo = createHmac("sha256", token).update("recuperacao-chopp-bi").digest("hex").slice(0, 20).toUpperCase();
   return codigo.match(/.{4}/g)!.join("-");

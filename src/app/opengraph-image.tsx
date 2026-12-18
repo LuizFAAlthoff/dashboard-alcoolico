@@ -1,8 +1,23 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { HORARIO_FESTA } from "@/lib/config";
 
-export const alt = "CHOPP BI — Business Intelligence aplicado à confraternização";
+const dataFesta = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: HORARIO_FESTA.fuso,
+  weekday: "long",
+  day: "2-digit",
+  month: "2-digit",
+}).format(new Date(HORARIO_FESTA.inicio));
+const formatarHora = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: HORARIO_FESTA.fuso,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const horaFesta = (iso: string) => formatarHora.format(new Date(iso)).replace(/:00$/, "h").replace(":", "h");
+const horario = `${dataFesta[0].toUpperCase()}${dataFesta.slice(1)} · ${horaFesta(HORARIO_FESTA.inicio)} às ${horaFesta(HORARIO_FESTA.fim)}`;
+
+export const alt = `CHOPP BI. ${horario}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -20,10 +35,11 @@ export default async function OpenGraphImage() {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
-          gap: 56,
+          gap: 48,
           backgroundColor: "#0b0d12",
+          backgroundImage: "radial-gradient(ellipse at 22% 50%, #211b14 0%, #0b0d12 68%)",
           color: "#e8eaf0",
-          padding: 72,
+          padding: 56,
           fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
         }}
       >
@@ -32,9 +48,10 @@ export default async function OpenGraphImage() {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 240,
-            height: 240,
-            borderRadius: 44,
+            width: 320,
+            height: 320,
+            flexShrink: 0,
+            borderRadius: 56,
             backgroundColor: "#141821",
             border: "3px solid #2f3747",
           }}
@@ -42,8 +59,8 @@ export default async function OpenGraphImage() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={logoDataUri}
-            width={204}
-            height={204}
+            width={286}
+            height={286}
             alt=""
             style={{ objectFit: "contain" }}
           />
@@ -53,27 +70,15 @@ export default async function OpenGraphImage() {
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 18,
-            maxWidth: 680,
+            gap: 24,
           }}
         >
           <div
             style={{
               display: "flex",
-              fontSize: 24,
-              fontWeight: 700,
-              letterSpacing: 3,
-              color: "#f5b82e",
-            }}
-          >
-            DOMINGO · AO VIVO
-          </div>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 84,
+              fontSize: 124,
               fontWeight: 800,
-              letterSpacing: -2,
+              letterSpacing: -4,
               lineHeight: 1,
               color: "#ffffff",
             }}
@@ -83,12 +88,13 @@ export default async function OpenGraphImage() {
           <div
             style={{
               display: "flex",
-              fontSize: 32,
-              lineHeight: 1.3,
-              color: "#a0a8ba",
+              fontSize: 42,
+              lineHeight: 1.2,
+              fontWeight: 700,
+              color: "#f5b82e",
             }}
           >
-            Acompanhe o consumo ao vivo, poste sua selfie e entre no ranking da confraternização.
+            {horario}
           </div>
         </div>
       </div>

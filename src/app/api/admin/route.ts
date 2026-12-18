@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { gravarSessaoAdmin, senhaAdminValida, temSessaoAdmin } from "@/lib/acesso-admin";
-import { caminhoConvite, chaveEvento } from "@/lib/acesso-evento";
+import { caminhoCompartilhamento, caminhoConvite, chaveEvento } from "@/lib/acesso-evento";
 import { comErros } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -14,7 +14,7 @@ async function listar() {
     ajustes,
     participantes: participantes.length,
     perfis: participantes.map(({ id, nome, area }) => ({ id, nome, area })),
-    convite: chaveEvento() ? caminhoConvite("/copo") : "/",
+    convite: caminhoCompartilhamento(),
     painel: chaveEvento() ? caminhoConvite("/dashboard") : "/dashboard",
     copos: copos.slice().reverse().map((c) => ({
       ...c, nome: nomes.get(c.participanteId) ?? "?", foto: c.foto ? `/api/fotos/${c.foto}` : null,

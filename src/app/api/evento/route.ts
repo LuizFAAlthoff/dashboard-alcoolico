@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { caminhoConvite, COOKIE_EVENTO, conviteValido, DURACAO_CONVITE, sessaoEvento } from "@/lib/acesso-evento";
+import { caminhoCompartilhamento, COOKIE_EVENTO, conviteValido, DURACAO_CONVITE, sessaoEvento } from "@/lib/acesso-evento";
 import { comAcessoEvento } from "@/lib/api";
 
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 
-const compartilhar = comAcessoEvento(async () => Response.json({ caminho: caminhoConvite("/copo") }, { headers }));
+const compartilhar = comAcessoEvento(async () => Response.json({ caminho: caminhoCompartilhamento() }, { headers }));
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
