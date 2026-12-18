@@ -1,4 +1,4 @@
-import { comAcessoEvento } from "@/lib/api";
+import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { db } from "@/lib/db";
 import { agendarNotificacao } from "@/lib/notificacoes";
 
@@ -8,6 +8,7 @@ async function _POST(req: Request) {
   const token = req.headers.get("x-token") ?? "";
   const eu = token ? await db.participantePorToken(token) : null;
   if (!eu) return Response.json({ erro: "Cadastre-se primeiro para participar do feed." }, { status: 401 });
+  if ((await db.ajustes()).encerradaEm) return festaEncerrada();
 
   const corpo = await req.json().catch(() => null);
   const textoBruto = typeof corpo?.texto === "string" ? corpo.texto.trim() : "";
@@ -36,6 +37,7 @@ async function _POST(req: Request) {
   }
 
   const mensagem = await db.criarMensagem(eu.id, textoBruto, copoId);
+  if (!mensagem) return festaEncerrada();
   agendarNotificacao({ tipo: copoId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
   return Response.json(
     {

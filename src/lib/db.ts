@@ -21,9 +21,9 @@ import type {
  * Camada de dados. Usa Postgres (Neon) quando DATABASE_URL/POSTGRES_URL existe;
  * caso contrário grava num arquivo JSON local em .data/ (bom para desenvolvimento).
  */
-type EdicaoPerfil = Pick<Participante, "nome" | "area" | "fotoPerfil">;
+type EdicaoPerfil = Pick<Participante, "nome" | "area" | "fotoPerfil" | "fotoPerfilCopoId">;
 type CorrecaoCopo = { volumeMl?: number; fotoOculta?: boolean };
-type ResultadoEdicao = "conflito" | "ausente" | { participante: Participante; fotoAnterior: string | null };
+type ResultadoEdicao = "conflito" | "ausente" | "selfieIndisponivel" | { participante: Participante; fotoAnterior: string | null };
 
 interface Banco {
   criarParticipante(nome: string, area: string, token?: string): Promise<ParticipanteComToken | null>;
@@ -46,25 +46,27 @@ interface Banco {
     mensagens: MensagemFeed[];
     reacoes: Reacao[];
   }>;
-  criarMensagem(participanteId: string, texto: string, copoId?: string | null): Promise<MensagemFeed>;
+  criarMensagem(participanteId: string, texto: string, copoId?: string | null): Promise<MensagemFeed | null>;
   ultimaMensagem(participanteId: string): Promise<MensagemFeed | null>;
   alternarReacao(
     alvoTipo: AlvoReacao,
     alvoId: string,
     participanteId: string,
     emoji: TipoReacao,
-  ): Promise<{ ativo: boolean }>;
+  ): Promise<{ ativo: boolean } | null>;
   reacoesDoAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<Reacao[]>;
   existeAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<boolean>;
   apagarCopo(id: string): Promise<Copo | null>;
   apagarMensagem(id: string): Promise<boolean>;
   apagarParticipante(id: string): Promise<string[] | null>;
   limparDados(manterPerfis: boolean): Promise<string[]>; // devolve as chaves das fotos apagadas
+  encerrarFesta(): Promise<{ encerradaEm: string; novo: boolean }>;
   ajustes(): Promise<Ajustes>;
   salvarAjustes(a: Partial<Ajustes>): Promise<Ajustes>;
 }
 
 const novoToken = () => randomBytes(24).toString("base64url");
+const TRAVA_FESTA = 1820461561;
 const identidade = (nome: string, area: string) => JSON.stringify([chaveNome(nome), chaveArea(area)]);
 
 // ---------------------------------------------------------------- Postgres
@@ -95,6 +97,7 @@ function bancoPostgres(url: string): Banco {
       await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS legenda TEXT`;
       await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS volume_ml DOUBLE PRECISION`;
       await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS foto_oculta BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE participantes ADD COLUMN IF NOT EXISTS foto_perfil_copo_id TEXT REFERENCES copos(id) ON DELETE SET NULL`;
       await sql`CREATE INDEX IF NOT EXISTS copos_selfie_oculta ON copos(foto) WHERE foto_oculta`;
       await sql`CREATE INDEX IF NOT EXISTS copos_participante ON copos(participante_id, criado_em)`;
       await sql`CREATE TABLE IF NOT EXISTS mensagens_feed (
@@ -127,7 +130,14 @@ function bancoPostgres(url: string): Banco {
       throw e;
     }));
 
-  type LinhaP = { id: string; nome: string; area: string; criado_em: string | Date; foto_perfil?: string | null };
+  type LinhaP = {
+    id: string;
+    nome: string;
+    area: string;
+    criado_em: string | Date;
+    foto_perfil?: string | null;
+    foto_perfil_copo_id?: string | null;
+  };
   type LinhaC = {
     id: string;
     participante_id: string;
@@ -155,6 +165,7 @@ function bancoPostgres(url: string): Banco {
   const iso = (d: string | Date) => new Date(d).toISOString();
   const toP = (r: LinhaP): Participante => ({
     id: r.id, nome: r.nome, area: r.area, criadoEm: iso(r.criado_em), fotoPerfil: r.foto_perfil ?? null,
+    fotoPerfilCopoId: r.foto_perfil_copo_id ?? null,
   });
   const toC = (r: LinhaC): Copo => ({
     id: r.id,
@@ -185,14 +196,19 @@ function bancoPostgres(url: string): Banco {
     async criarParticipante(nome, area, token = novoToken()) {
       await migrar();
       const id = randomUUID();
-      const rows = (await sql`INSERT INTO participantes (id, token, nome, area, identidade)
-        VALUES (${id}, ${token}, ${nome}, ${area}, ${identidade(nome, area)})
-        ON CONFLICT DO NOTHING RETURNING id, nome, area, criado_em`) as LinhaP[];
-      return rows[0] ? { ...toP(rows[0]), token } : null;
+      const [, rows] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock_shared(${TRAVA_FESTA}::bigint)`,
+        sql`INSERT INTO participantes (id, token, nome, area, identidade)
+          SELECT ${id}, ${token}, ${nome}, ${area}, ${identidade(nome, area)}
+          WHERE NOT EXISTS (SELECT 1 FROM ajustes WHERE chave = 'encerradaEm')
+          ON CONFLICT DO NOTHING RETURNING id, nome, area, criado_em`,
+      ]);
+      return rows[0] ? { ...toP(rows[0] as LinhaP), token } : null;
     },
     async participantePorToken(token) {
       await migrar();
-      const rows = (await sql`SELECT id, nome, area, criado_em, foto_perfil FROM participantes WHERE token = ${token}`) as LinhaP[];
+      const rows = (await sql`SELECT id, nome, area, criado_em, foto_perfil, foto_perfil_copo_id
+        FROM participantes WHERE token = ${token}`) as LinhaP[];
       return rows[0] ? toP(rows[0]) : null;
     },
     async participantePorNomeArea(nome, area) {
@@ -203,9 +219,10 @@ function bancoPostgres(url: string): Banco {
       const match = rows.find((r) => chaveNome(r.nome) === alvoNome && chaveArea(r.area) === alvoArea);
       return match ? { ...toP(match), token: match.token } : null;
     },
-    async atualizarPerfil(id, { nome, area, fotoPerfil }) {
+    async atualizarPerfil(id, { nome, area, fotoPerfil, fotoPerfilCopoId }) {
       await migrar();
       const chave = identidade(nome, area);
+      const trocarFoto = fotoPerfil !== undefined || fotoPerfilCopoId !== undefined;
       // Os cadastros feitos antes do índice ainda podem ter a identidade nula.
       const legados = (await sql`SELECT id, nome, area FROM participantes WHERE identidade IS NULL AND id <> ${id}`) as LinhaP[];
       if (legados.some((p) => identidade(p.nome, p.area) === chave)) return "conflito";
@@ -213,15 +230,20 @@ function bancoPostgres(url: string): Banco {
         const [anteriores, atualizados] = await sql.transaction([
           sql`SELECT foto_perfil FROM participantes WHERE id = ${id} FOR UPDATE`,
           sql`UPDATE participantes SET nome = ${nome}, area = ${area}, identidade = ${chave},
-            foto_perfil = CASE WHEN ${fotoPerfil !== undefined} THEN ${fotoPerfil ?? null} ELSE foto_perfil END
-            WHERE id = ${id} RETURNING id, nome, area, criado_em, foto_perfil`,
+            foto_perfil = CASE WHEN ${trocarFoto} THEN ${fotoPerfil ?? null} ELSE foto_perfil END,
+            foto_perfil_copo_id = CASE WHEN ${trocarFoto} THEN ${fotoPerfilCopoId ?? null} ELSE foto_perfil_copo_id END
+            WHERE id = ${id} AND (${fotoPerfilCopoId ?? null}::text IS NULL OR EXISTS (
+              SELECT 1 FROM copos WHERE id = ${fotoPerfilCopoId ?? null} AND participante_id = ${id}
+              AND foto IS NOT NULL AND NOT foto_oculta
+            )) RETURNING id, nome, area, criado_em, foto_perfil, foto_perfil_copo_id`,
         ]);
         const atualizado = (atualizados as LinhaP[])[0];
-        if (!atualizado) return "ausente";
         const anterior = (anteriores as { foto_perfil: string | null }[])[0];
+        if (!atualizado) return anterior ? "selfieIndisponivel" : "ausente";
         return { participante: toP(atualizado), fotoAnterior: anterior?.foto_perfil ?? null };
       } catch (erro) {
         if ((erro as { code?: string }).code === "23505") return "conflito";
+        if (fotoPerfilCopoId && (erro as { code?: string }).code === "23503") return "selfieIndisponivel";
         throw erro;
       }
     },
@@ -290,11 +312,13 @@ function bancoPostgres(url: string): Banco {
     async registrarCopo({ id, participanteId, foto, legenda = null, volumeMl = null }) {
       await migrar();
       // A segunda instrução vê os registros confirmados enquanto a primeira aguardava a trava.
-      const [, inseridos, existentes] = await sql.transaction([
+      const [, , inseridos, existentes] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock_shared(${TRAVA_FESTA}::bigint)`,
         sql`SELECT id FROM participantes WHERE id = ${participanteId} FOR UPDATE`,
         sql`INSERT INTO copos (id, participante_id, foto, legenda, volume_ml, criado_em)
           SELECT ${id}, p.id, ${foto}, ${legenda}, ${volumeMl}, clock_timestamp()
-          FROM participantes p WHERE p.id = ${participanteId} AND NOT EXISTS (
+          FROM participantes p WHERE p.id = ${participanteId}
+            AND NOT EXISTS (SELECT 1 FROM ajustes WHERE chave = 'encerradaEm') AND NOT EXISTS (
             SELECT 1 FROM copos WHERE participante_id = p.id
               AND criado_em > clock_timestamp() - (${COOLDOWN_SEGUNDOS}::int * interval '1 second')
           )
@@ -307,7 +331,7 @@ function bancoPostgres(url: string): Banco {
     async tudo() {
       await migrar();
       const [p, c] = await Promise.all([
-        sql`SELECT id, nome, area, criado_em, foto_perfil FROM participantes ORDER BY criado_em`,
+        sql`SELECT id, nome, area, criado_em, foto_perfil, foto_perfil_copo_id FROM participantes ORDER BY criado_em`,
         sql`SELECT * FROM copos ORDER BY criado_em`,
       ]);
       return { participantes: (p as LinhaP[]).map(toP), copos: (c as LinhaC[]).map(toC) };
@@ -315,7 +339,7 @@ function bancoPostgres(url: string): Banco {
     async listarFeed() {
       await migrar();
       const [p, c, m, r] = await Promise.all([
-        sql`SELECT id, nome, area, criado_em, foto_perfil FROM participantes ORDER BY criado_em`,
+        sql`SELECT id, nome, area, criado_em, foto_perfil, foto_perfil_copo_id FROM participantes ORDER BY criado_em`,
         sql`SELECT * FROM copos ORDER BY criado_em`,
         sql`SELECT * FROM mensagens_feed ORDER BY criado_em`,
         sql`SELECT * FROM reacoes ORDER BY criado_em`,
@@ -329,9 +353,13 @@ function bancoPostgres(url: string): Banco {
     },
     async criarMensagem(participanteId, texto, copoId = null) {
       await migrar();
-      const rows = (await sql`INSERT INTO mensagens_feed (id, participante_id, copo_id, texto)
-        VALUES (${randomUUID()}, ${participanteId}, ${copoId}, ${texto}) RETURNING *`) as LinhaM[];
-      return toM(rows[0]);
+      const [, rows] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock_shared(${TRAVA_FESTA}::bigint)`,
+        sql`INSERT INTO mensagens_feed (id, participante_id, copo_id, texto)
+          SELECT ${randomUUID()}, ${participanteId}, ${copoId}, ${texto}
+          WHERE NOT EXISTS (SELECT 1 FROM ajustes WHERE chave = 'encerradaEm') RETURNING *`,
+      ]);
+      return rows[0] ? toM(rows[0] as LinhaM) : null;
     },
     async ultimaMensagem(participanteId) {
       await migrar();
@@ -341,15 +369,22 @@ function bancoPostgres(url: string): Banco {
     },
     async alternarReacao(alvoTipo, alvoId, participanteId, emoji) {
       await migrar();
-      const removidas = (await sql`DELETE FROM reacoes
-        WHERE alvo_tipo = ${alvoTipo} AND alvo_id = ${alvoId}
-          AND participante_id = ${participanteId} AND emoji = ${emoji}
-        RETURNING id`) as { id: string }[];
-      if (removidas.length > 0) return { ativo: false };
-      await sql`INSERT INTO reacoes (id, alvo_tipo, alvo_id, participante_id, emoji)
-        VALUES (${randomUUID()}, ${alvoTipo}, ${alvoId}, ${participanteId}, ${emoji})
-        ON CONFLICT (alvo_tipo, alvo_id, participante_id, emoji) DO NOTHING`;
-      return { ativo: true };
+      const [, rows] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock_shared(${TRAVA_FESTA}::bigint)`,
+        sql`WITH aberta AS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ajustes WHERE chave = 'encerradaEm')),
+          removidas AS (
+            DELETE FROM reacoes WHERE alvo_tipo = ${alvoTipo} AND alvo_id = ${alvoId}
+              AND participante_id = ${participanteId} AND emoji = ${emoji}
+              AND EXISTS (SELECT 1 FROM aberta) RETURNING id
+          ), adicionadas AS (
+            INSERT INTO reacoes (id, alvo_tipo, alvo_id, participante_id, emoji)
+            SELECT ${randomUUID()}, ${alvoTipo}, ${alvoId}, ${participanteId}, ${emoji}
+            FROM aberta WHERE NOT EXISTS (SELECT 1 FROM removidas)
+            ON CONFLICT (alvo_tipo, alvo_id, participante_id, emoji) DO NOTHING
+          )
+          SELECT NOT EXISTS (SELECT 1 FROM removidas) AS ativo FROM aberta`,
+      ]);
+      return (rows as { ativo: boolean }[])[0] ?? null;
     },
     async reacoesDoAlvo(alvoTipo, alvoId) {
       await migrar();
@@ -404,15 +439,31 @@ function bancoPostgres(url: string): Banco {
     },
     async limparDados(manterPerfis) {
       await migrar();
-      const [, , registros, , perfis = []] = await sql.transaction([
+      const [, , , , registros, , perfis = []] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock(${TRAVA_FESTA}::bigint)`,
         sql`DELETE FROM reacoes`,
         sql`DELETE FROM mensagens_feed`,
-        sql`DELETE FROM copos RETURNING foto`,
-        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush')`,
+        sql`UPDATE participantes p SET foto_perfil = c.foto, foto_perfil_copo_id = NULL
+          FROM copos c WHERE ${manterPerfis} AND p.foto_perfil_copo_id = c.id
+          AND c.participante_id = p.id AND c.foto IS NOT NULL AND NOT c.foto_oculta`,
+        sql`DELETE FROM copos c RETURNING CASE WHEN ${manterPerfis} AND EXISTS (
+          SELECT 1 FROM participantes p WHERE p.foto_perfil = c.foto
+        ) THEN NULL ELSE c.foto END AS foto`,
+        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'encerradaEm')`,
         ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
       const rows = [...registros, ...perfis] as { foto: string | null }[];
       return rows.map((r) => r.foto).filter((f): f is string => !!f);
+    },
+    async encerrarFesta() {
+      await migrar();
+      const [, novos, atuais] = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock(${TRAVA_FESTA}::bigint)`,
+        sql`INSERT INTO ajustes (chave, valor) VALUES ('encerradaEm', clock_timestamp()::text)
+          ON CONFLICT (chave) DO NOTHING RETURNING valor`,
+        sql`SELECT valor FROM ajustes WHERE chave = 'encerradaEm'`,
+      ]);
+      return { encerradaEm: iso((atuais as { valor: string }[])[0].valor), novo: novos.length > 0 };
     },
     async ajustes() {
       await migrar();
@@ -420,6 +471,7 @@ function bancoPostgres(url: string): Banco {
       const a: Ajustes = { ...DEFAULTS };
       for (const r of rows) {
         if (r.chave === "reservaLiberada") a.reservaLiberada = r.valor === "true";
+        if (r.chave === "encerradaEm") a.encerradaEm = iso(r.valor);
         if (r.chave === "copoMl" || r.chave === "estoqueLitros") a[r.chave] = Number(r.valor);
       }
       return a;
@@ -496,13 +548,14 @@ function bancoLocal(): Banco {
     fila = p.catch(() => {});
     return p;
   }
-  const semToken = ({ id, nome, area, criadoEm, fotoPerfil }: ParticipanteComToken): Participante => ({
-    id, nome, area, criadoEm, fotoPerfil: fotoPerfil ?? null,
+  const semToken = ({ id, nome, area, criadoEm, fotoPerfil, fotoPerfilCopoId }: ParticipanteComToken): Participante => ({
+    id, nome, area, criadoEm, fotoPerfil: fotoPerfil ?? null, fotoPerfilCopoId: fotoPerfilCopoId ?? null,
   });
 
   return {
     criarParticipante: (nome, area, token = novoToken()) =>
       alterar((d) => {
+        if (d.ajustes.encerradaEm) return null;
         const chave = identidade(nome, area);
         if (d.participantes.some((p) => p.token === token || identidade(p.nome, p.area) === chave)) return null;
         const p = { id: randomUUID(), token, nome, area, criadoEm: new Date().toISOString() };
@@ -522,16 +575,22 @@ function bancoLocal(): Banco {
         ) ?? null
       );
     },
-    atualizarPerfil: (id, { nome, area, fotoPerfil }) =>
+    atualizarPerfil: (id, { nome, area, fotoPerfil, fotoPerfilCopoId }) =>
       alterar((d): ResultadoEdicao => {
         const participante = d.participantes.find((p) => p.id === id);
         if (!participante) return "ausente";
         const chave = identidade(nome, area);
         if (d.participantes.some((p) => p.id !== id && identidade(p.nome, p.area) === chave)) return "conflito";
+        if (fotoPerfilCopoId && !d.copos.some((c) => c.id === fotoPerfilCopoId && c.participanteId === id && c.foto && !c.fotoOculta)) {
+          return "selfieIndisponivel";
+        }
         const fotoAnterior = participante.fotoPerfil ?? null;
         participante.nome = nome;
         participante.area = area;
-        if (fotoPerfil !== undefined) participante.fotoPerfil = fotoPerfil;
+        if (fotoPerfil !== undefined || fotoPerfilCopoId !== undefined) {
+          participante.fotoPerfil = fotoPerfil ?? null;
+          participante.fotoPerfilCopoId = fotoPerfilCopoId ?? null;
+        }
         return { participante: semToken(participante), fotoAnterior };
       }),
     async ultimoCopo(participanteId) {
@@ -582,6 +641,7 @@ function bancoLocal(): Banco {
       alterar((d) => {
         const existente = d.copos.find((c) => c.id === dados.id);
         if (existente) return existente;
+        if (d.ajustes.encerradaEm) return null;
         if (!d.participantes.some((p) => p.id === dados.participanteId)) return null;
         const ultimo = d.copos.findLast((c) => c.participanteId === dados.participanteId);
         const agora = Date.now();
@@ -605,6 +665,7 @@ function bancoLocal(): Banco {
     },
     criarMensagem: (participanteId, texto, copoId = null) =>
       alterar((d) => {
+        if (d.ajustes.encerradaEm) return null;
         const m: MensagemFeed = {
           id: randomUUID(),
           participanteId,
@@ -621,6 +682,7 @@ function bancoLocal(): Banco {
     },
     alternarReacao: (alvoTipo, alvoId, participanteId, emoji) =>
       alterar((d) => {
+        if (d.ajustes.encerradaEm) return null;
         const idx = d.reacoes.findIndex(
           (r) =>
             r.alvoTipo === alvoTipo &&
@@ -656,6 +718,8 @@ function bancoLocal(): Banco {
         const i = d.copos.findIndex((c) => c.id === id);
         if (i < 0) return null;
         const [removido] = d.copos.splice(i, 1);
+        const perfil = d.participantes.find((p) => p.id === removido.participanteId);
+        if (perfil?.fotoPerfilCopoId === id) perfil.fotoPerfilCopoId = null;
         const comentariosIds = new Set(d.mensagens.filter((m) => m.copoId === id).map((m) => m.id));
         d.mensagens = d.mensagens.filter((m) => m.copoId !== id);
         d.reacoes = d.reacoes.filter(
@@ -693,17 +757,34 @@ function bancoLocal(): Banco {
     limparDados: (manterPerfis) =>
       alterar((d) => {
         const fotos = d.copos.map((c) => c.foto);
+        const preservadas = new Set<string>();
         if (!manterPerfis) {
           fotos.push(...d.participantes.map((p) => p.fotoPerfil ?? null));
           d.participantes = [];
           d.inscricoesPush = [];
+        } else {
+          const copoPorId = new Map(d.copos.map((c) => [c.id, c]));
+          for (const perfil of d.participantes) {
+            const copo = perfil.fotoPerfilCopoId ? copoPorId.get(perfil.fotoPerfilCopoId) : undefined;
+            if (copo?.foto && copo.participanteId === perfil.id && !copo.fotoOculta) perfil.fotoPerfil = copo.foto;
+            if (perfil.fotoPerfil) preservadas.add(perfil.fotoPerfil);
+            perfil.fotoPerfilCopoId = null;
+          }
         }
         d.copos = [];
         d.mensagens = [];
         d.reacoes = [];
         delete d.liderPush;
         delete d.ajustes.reservaLiberada;
-        return fotos.filter((f): f is string => !!f);
+        delete d.ajustes.encerradaEm;
+        return fotos.filter((f): f is string => !!f && !preservadas.has(f));
+      }),
+    encerrarFesta: () =>
+      alterar((d) => {
+        if (d.ajustes.encerradaEm) return { encerradaEm: d.ajustes.encerradaEm, novo: false };
+        const encerradaEm = new Date().toISOString();
+        d.ajustes.encerradaEm = encerradaEm;
+        return { encerradaEm, novo: true };
       }),
     async ajustes() {
       return { ...DEFAULTS, ...(await ler()).ajustes };

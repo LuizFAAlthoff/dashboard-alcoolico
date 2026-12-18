@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotaoChopp, type EstadoBotaoChopp } from "@/components/BotaoChopp";
+import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { IconeTorneira } from "@/components/IconesChopp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -22,6 +23,7 @@ type Eu = {
   copoMl: number;
   posicao?: number | null;
   ultimoCopo: string | null;
+  encerradaEm?: string;
 };
 
 type Registro = { copo: RegistroCopo; total: number; posicao: number | null };
@@ -61,6 +63,8 @@ export default function Copo() {
   const [carregando, setCarregando] = useState(true);
   const [prazo, setPrazo] = useState(0);
   const [agora, setAgora] = useState(0);
+  const [registroEncerrado, setRegistroEncerrado] = useState(false);
+  const encerrada = registroEncerrado || Boolean(eu?.encerradaEm);
 
   const limparTimers = useCallback(() => {
     for (const id of timers.current) clearTimeout(id);
@@ -226,6 +230,11 @@ export default function Copo() {
         setFaseBotao("idle");
         return voltarCadastro(true);
       }
+      if (resposta.status === 423) {
+        setFaseBotao("idle");
+        setRegistroEncerrado(true);
+        return;
+      }
       if (resposta.status === 429) {
         setFaseBotao("idle");
         const segundos = Number(resposta.headers.get("Retry-After")) || COOLDOWN_SEGUNDOS;
@@ -284,7 +293,8 @@ export default function Copo() {
           </p>
         )}
 
-        {eu && (
+        {encerrada && <AvisoRetrospectiva />}
+        {eu && !encerrada && (
           <>
             <input ref={camera} type="file" accept="image/*" capture="user" tabIndex={-1} className="sr-only" onChange={escolher} />
             <input ref={galeria} type="file" accept="image/*" tabIndex={-1} className="sr-only" onChange={escolher} />
@@ -397,7 +407,7 @@ export default function Copo() {
       </div>
 
       <footer aria-label="Ações do registro" className="sticky bottom-0 z-20 mt-auto space-y-1.5 border-t border-border bg-background/95 pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur-sm sm:rounded-t-xl sm:border-x">
-        {eu && (
+        {eu && !encerrada && (
           <>
             {espera > 0 && (
               <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
@@ -427,11 +437,11 @@ export default function Copo() {
             />
           </>
         )}
-        <div role="group" aria-label="Navegação e foto" className={cn("grid grid-cols-2 gap-1", eu && "grid-cols-3")}>
+        <div role="group" aria-label="Navegação e foto" className={cn("grid grid-cols-2 gap-1", eu && !encerrada && "grid-cols-3")}>
           <Link href="/dashboard" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "min-w-0 px-1")}>
             <ChartNoAxesColumn className="size-4" aria-hidden="true" /> Painel
           </Link>
-          {eu && (
+          {eu && !encerrada && (
             <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="min-w-0 px-1" onClick={() => (foto ? camera : galeria).current?.click()}>
               {foto ? <RotateCcw className="size-4" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
               {foto ? "Outra foto" : "Galeria"}

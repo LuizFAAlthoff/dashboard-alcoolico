@@ -4,7 +4,7 @@ import { chaveArea } from "@/lib/stats";
 
 /** Áreas já cadastradas, para sugerir no formulário e evitar grafias diferentes. */
 async function _GET() {
-  const { participantes } = await db.tudo();
+  const [{ participantes }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
   const contagem = new Map<string, Map<string, number>>();
   for (const p of participantes) {
     const k = chaveArea(p.area);
@@ -15,7 +15,9 @@ async function _GET() {
   const areas = [...contagem.values()]
     .map((m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0][0])
     .sort((a, b) => a.localeCompare(b));
-  return Response.json(areas, { headers: { "Cache-Control": "no-store" } });
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  if (ajustes.encerradaEm) headers.set("x-festa-encerrada", "1");
+  return Response.json(areas, { headers });
 }
 
 export const GET = comAcessoEvento(_GET);

@@ -1,4 +1,4 @@
-import { comAcessoEvento } from "@/lib/api";
+import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { createHash, randomUUID } from "node:crypto";
 import { COOLDOWN_SEGUNDOS, estimarVolume, NIVEIS_COPO, type NivelCopo } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -45,6 +45,8 @@ async function _POST(req: Request) {
   const id = envio ? createHash("sha256").update(`${eu.id}:${envio}`).digest("hex") : randomUUID();
   const existente = envio ? await db.copoPorId(id) : null;
   if (existente) return confirmar(existente);
+  const { copoMl, encerradaEm } = await db.ajustes();
+  if (encerradaEm) return festaEncerrada();
 
   const espera = aguardar(await db.ultimoCopo(eu.id));
   if (espera) {
@@ -63,7 +65,6 @@ async function _POST(req: Request) {
   const nivel = form?.get("nivel") ?? "normal";
   if (typeof nivel !== "string" || !Object.hasOwn(NIVEIS_COPO, nivel))
     return Response.json({ erro: "Selecione o nível do copo." }, { status: 400 });
-  const { copoMl } = await db.ajustes();
   const volumeMl = estimarVolume(copoMl, nivel as NivelCopo);
   const legendaBruta = form?.get("legenda");
   let legenda: string | null = null;
@@ -95,6 +96,7 @@ async function _POST(req: Request) {
     if (copo.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true);
     return confirmar(copo);
   }
+  if ((await db.ajustes()).encerradaEm) return festaEncerrada();
   return aguardar(await db.ultimoCopo(eu.id)) ??
     Response.json({ erro: "O registro não foi concluído. Tente novamente." }, { status: 409 });
 }

@@ -24,7 +24,7 @@ export function endpointPushValido(endpoint: unknown): endpoint is string {
   }
 }
 
-type Aviso = { titulo: string; mensagem: string; destino: "/feed" | "/dashboard"; tag: string };
+type Aviso = { titulo: string; mensagem: string; destino: "/feed" | "/dashboard" | "/retrospectiva"; tag: string };
 type EventoPush = { tipo: "recado" | "comentario" | "selfie"; id: string; autor: string };
 
 const tituloEvento = { recado: "Novo recado no feed", comentario: "Novo comentário no feed", selfie: "Nova selfie no feed" };
@@ -34,11 +34,14 @@ async function entregar(
   aviso: Aviso,
   vapidDetails: NonNullable<ReturnType<typeof configuracaoPush>>,
 ) {
-  if (!endpointPushValido(inscricao.endpoint)) return;
+  if (!endpointPushValido(inscricao.endpoint)) return false;
   try {
+    const retrospectiva = aviso.destino === "/retrospectiva";
     await sendNotification(inscricao, JSON.stringify(aviso), {
-      vapidDetails, TTL: 300, timeout: 4000,
+      vapidDetails, TTL: retrospectiva ? 86400 : 300, timeout: 4000,
+      ...(retrospectiva && { topic: aviso.tag }),
     });
+    return true;
   } catch (erro) {
     const status = (erro as { statusCode?: number }).statusCode;
     if (status === 404 || status === 410) {
@@ -46,7 +49,30 @@ async function entregar(
     } else {
       console.warn("[notificações] envio indisponível", status ?? "timeout ou erro de conexão");
     }
+    return false;
   }
+}
+
+export type EnvioRetrospectiva = { configurado: boolean; inscritos: number; enviados: number };
+
+export async function avisarRetrospectiva(encerradaEm: string): Promise<EnvioRetrospectiva> {
+  const vapid = configuracaoPush();
+  if (!vapid) return { configurado: false, inscritos: 0, enviados: 0 };
+
+  const inscricoes = await db.listarInscricoesPush();
+  const aviso: Aviso = {
+    titulo: "A retrospectiva do CHOPP BI chegou",
+    mensagem: "Veja as selfies da festa, do primeiro copo aos créditos.",
+    destino: "/retrospectiva",
+    tag: `retrospectiva-${Date.parse(encerradaEm)}`,
+  };
+  let enviados = 0;
+  for (let indice = 0; indice < inscricoes.length; indice += 25) {
+    const lote = inscricoes.slice(indice, indice + 25);
+    const resultados = await Promise.allSettled(lote.map((inscricao) => entregar(inscricao, aviso, vapid)));
+    enviados += resultados.filter((r) => r.status === "fulfilled" && r.value).length;
+  }
+  return { configurado: true, inscritos: inscricoes.length, enviados };
 }
 
 export function agendarNotificacao(evento?: EventoPush, verificarLider = false) {

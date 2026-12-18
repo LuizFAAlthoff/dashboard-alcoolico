@@ -21,7 +21,7 @@ import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
-import type { Participante } from "@/lib/types";
+import type { Participante, SelfiePerfil } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Eu = {
@@ -34,6 +34,7 @@ type Eu = {
   totalAreas: number;
   ultimoCopo: string | null;
   fotos: string[];
+  selfiesPerfil: SelfiePerfil[];
 };
 
 export default function PerfilPage() {
@@ -231,7 +232,7 @@ export default function PerfilPage() {
                   </dl>
 
                   <div className="flex flex-wrap gap-2">
-                    <EditarPerfil key={eu.participante.id} perfil={eu.participante} avatarAtual={avatar} salvar={salvarPerfil} />
+                    <EditarPerfil key={eu.participante.id} perfil={eu.participante} avatarAtual={avatar} selfies={eu.selfiesPerfil ?? []} salvar={salvarPerfil} />
                     {eu.administrador && (
                       <Button type="button" size="touch" variant="outline" disabled={abrindoAdmin}
                         onClick={() => void abrirAdministracao()}>

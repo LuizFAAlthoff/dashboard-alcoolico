@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
 import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/lib/config";
 import type { Ajustes } from "@/lib/types";
+import type { EnvioRetrospectiva } from "@/lib/notificacoes";
 import { cn } from "@/lib/utils";
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
@@ -35,6 +36,7 @@ type Exclusao =
   | { tipo: "mensagem"; mensagem: MensagemAdmin }
   | { tipo: "perfil"; perfil: PerfilAdmin }
   | { tipo: "registros" }
+  | { tipo: "encerrar" }
   | { tipo: "todos" };
 
 function detalhesExclusao(acao: Exclusao) {
@@ -50,6 +52,12 @@ function detalhesExclusao(acao: Exclusao) {
         titulo: "Zerar os registros?",
         descricao: "Apaga copos, selfies, recados, comentários e reações e volta ao estoque inicial. Os perfis, fotos de perfil e acessos ficam salvos.",
         frase: "ZERAR REGISTROS",
+      };
+    case "encerrar":
+      return {
+        titulo: "Encerrar a festa?",
+        descricao: "Fecha os cadastros, registros e interações do feed, publica a retrospectiva e avisa quem ativou as notificações.",
+        frase: "ENCERRAR FESTA",
       };
     case "todos":
       return {
@@ -219,12 +227,31 @@ export default function Admin() {
     setExclusao(acao);
   }
 
-  function excluir() {
+  function resultadoAviso(envio: EnvioRetrospectiva) {
+    if (!envio.configurado) return "As notificações ainda precisam ser configuradas na Vercel.";
+    if (envio.inscritos === 0) return "Nenhum aparelho está inscrito para receber avisos.";
+    return `${num(envio.enviados)} de ${num(envio.inscritos)} avisos aceitos pelo serviço de notificações.`;
+  }
+
+  function avisarNovamente() {
+    void executar(async () => {
+      const { envio } = await chamar<{ envio: EnvioRetrospectiva }>({ acao: "avisarRetrospectiva" });
+      setMensagem({ texto: resultadoAviso(envio) });
+    });
+  }
+
+  function confirmarOperacao() {
     if (!exclusao || !confirmaExclusao) return;
     const acao = exclusao;
     setExclusao(null);
     void executar(async () => {
-      if (acao.tipo === "todos" || acao.tipo === "registros") {
+      if (acao.tipo === "encerrar") {
+        const { encerradaEm, envio } = await chamar<{ encerradaEm: string; envio: EnvioRetrospectiva | null }>({
+          acao: "encerrarFesta", confirmacao,
+        });
+        setEstado((anterior) => anterior && { ...anterior, ajustes: { ...anterior.ajustes, encerradaEm } });
+        setMensagem({ texto: `Festa encerrada. Retrospectiva disponível.${envio ? ` ${resultadoAviso(envio)}` : ""}` });
+      } else if (acao.tipo === "todos" || acao.tipo === "registros") {
         await chamar({ acao: acao.tipo === "todos" ? "apagarTudo" : "zerarRegistros", confirmacao });
         mostrarEstado(await chamar<Estado>({ acao: "listar" }));
         setMensagem({ texto: acao.tipo === "todos" ? "Dados da festa apagados." : "Registros zerados. Os perfis continuam ativos." });
@@ -294,6 +321,26 @@ export default function Admin() {
         {conviteVisivel && <Input aria-label="Link de convite" value={conviteVisivel} readOnly onFocus={(e) => e.currentTarget.select()} />}
       </header>
       {!emEdicao && aviso}
+      <Card className="border border-primary/30 ring-0" role="region" aria-labelledby="encerramento-admin">
+        <CardHeader><h2 id="encerramento-admin" className="text-lg font-semibold">Encerramento da festa</h2></CardHeader>
+        <CardContent className="space-y-2">
+          {estado.ajustes.encerradaEm ? (
+            <>
+              <p className="text-sm text-muted-foreground">Festa encerrada às {hora(estado.ajustes.encerradaEm)}.</p>
+              <div className="flex flex-wrap gap-2">
+                <Link href="/retrospectiva" className={buttonVariants({ size: "touch" })}>Abrir retrospectiva</Link>
+                <Button type="button" size="touch" variant="outline" disabled={ocupado} onClick={avisarNovamente}>Enviar aviso da retrospectiva</Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">Finalize os registros e libere a apresentação com as selfies da festa.</p>
+              <Button type="button" size="touch" variant="outline" disabled={ocupado}
+                onClick={(e) => abrirExclusao({ tipo: "encerrar" }, e.currentTarget)}>Encerrar festa</Button>
+            </>
+          )}
+        </CardContent>
+      </Card>
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)] lg:grid-rows-[auto_1fr]">
           <Card className="border border-border ring-0" role="region" aria-labelledby="ajustes">
             <CardHeader><h2 id="ajustes" className="text-lg font-semibold">Ajustes da festa</h2></CardHeader>
@@ -463,7 +510,7 @@ export default function Admin() {
             <AlertDialogDescription>{dialogo?.descricao}</AlertDialogDescription>
           </AlertDialogHeader>
           {dialogo?.frase && <Field className="gap-2"><FieldLabel htmlFor="confirmar-exclusao">Digite {dialogo.frase} para confirmar</FieldLabel><Input id="confirmar-exclusao" className="h-11 text-base md:text-base" autoComplete="off" value={confirmacao} onChange={(evento) => setConfirmacao(evento.target.value)} /></Field>}
-          <AlertDialogFooter><AlertDialogCancel size="touch">Cancelar</AlertDialogCancel><AlertDialogAction size="touch" variant="destructive" disabled={!confirmaExclusao} onClick={excluir}>{exclusao?.tipo === "registros" ? "Zerar" : "Apagar"}</AlertDialogAction></AlertDialogFooter>
+          <AlertDialogFooter><AlertDialogCancel size="touch">Cancelar</AlertDialogCancel><AlertDialogAction size="touch" variant="destructive" disabled={!confirmaExclusao} onClick={confirmarOperacao}>{exclusao?.tipo === "encerrar" ? "Encerrar festa" : exclusao?.tipo === "registros" ? "Zerar" : "Apagar"}</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </main>

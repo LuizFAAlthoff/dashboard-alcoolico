@@ -40,3 +40,4 @@ export function comAcessoEvento<A extends unknown[]>(handler: (req: Request, ...
     return handler(req, ...args);
   });
 }
+export const festaEncerrada = () => Response.json({ erro: "A festa foi encerrada." }, { status: 423 });

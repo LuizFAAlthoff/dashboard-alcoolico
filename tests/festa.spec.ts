@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { devices, expect, test } from "@playwright/test";
 import sharp from "sharp";
 
@@ -279,6 +280,99 @@ test("admin exclui um perfil de teste e zera registros mantendo os demais acesso
   expect((await request.get(participante.fotoPerfil)).ok()).toBeTruthy();
 });
 
+test("encerrar a festa libera a retrospectiva, congela os registros e define o destino do aviso", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto(convite);
+  const req = page.request;
+  expect((await req.get("/api/retrospectiva")).status()).toBe(409);
+
+  const fotos = await Promise.all(["Pessoa do começo", "Pessoa da festa", "Foto moderada"].map(async (nome) => {
+    const cadastro = await req.post("/api/participantes", { data: { nome, area: "BI" } });
+    const { token } = await cadastro.json();
+    return { token, nome };
+  }));
+  const imagem = await sharp(selfie).jpeg().toBuffer();
+  const enviadas: { id: string; token: string; nome: string }[] = [];
+  for (const { token, nome } of fotos) {
+    const resultado = await req.post("/api/copos", {
+      headers: { "x-token": token },
+      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: imagem } },
+    });
+    expect(resultado.ok()).toBeTruthy();
+    const { copo } = await resultado.json();
+    enviadas.push({ id: copo.id, token, nome });
+  }
+  const ultima = enviadas[2];
+  expect((await req.post("/api/admin", { headers: admin, data: { acao: "corrigirCopo", id: ultima.id, fotoOculta: true } })).ok()).toBeTruthy();
+  expect((await req.post("/api/admin", { data: { acao: "encerrarFesta", confirmacao: "ENCERRAR FESTA" } })).status()).toBe(401);
+
+  await page.goto("/admin");
+  await page.getByLabel("Senha de administração").fill("admin-e2e");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Encerrar festa" }).click();
+  const dialogo = page.getByRole("alertdialog", { name: "Encerrar a festa?" });
+  const encerrar = dialogo.getByRole("button", { name: "Encerrar festa" });
+  await expect(encerrar).toBeDisabled();
+  await dialogo.getByLabel("Digite ENCERRAR FESTA para confirmar").fill("ENCERRAR FESTA");
+  await encerrar.click();
+  await expect(page.getByText(/Retrospectiva disponível/)).toBeVisible();
+  const repetido = await req.post("/api/admin", { headers: admin, data: { acao: "encerrarFesta", confirmacao: "ENCERRAR FESTA" } });
+  expect((await repetido.json()).envio).toBeNull();
+
+  const headers = { "x-token": fotos[0].token };
+  expect((await req.post("/api/copos", { headers, multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: imagem } } })).status()).toBe(423);
+  expect((await req.post("/api/feed/mensagens", { headers, data: { texto: "Outro recado" } })).status()).toBe(423);
+  expect((await req.post("/api/feed/reacoes", { headers, data: { alvoTipo: "copo", alvoId: enviadas[0].id, emoji: "saude" } })).status()).toBe(423);
+  expect((await req.post("/api/participantes", { data: { nome: "Visitante depois da festa", area: "BI" } })).status()).toBe(423);
+
+  const retrospectiva = await (await req.get("/api/retrospectiva")).json();
+  expect(retrospectiva.resumo.copos).toBe(3);
+  expect(retrospectiva.fotos.map((foto: { id: string }) => foto.id)).toEqual(enviadas.slice(0, 2).map(({ id }) => id));
+  await page.getByRole("link", { name: "Abrir retrospectiva" }).click();
+  await expect(page.getByRole("heading", { name: "Da primeira rodada aos créditos" })).toBeVisible();
+  await page.getByRole("button", { name: "Próximo slide" }).click();
+  await expect(page.getByRole("img", { name: "Selfie de Pessoa do começo" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Selfie de Foto moderada" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Próximo slide" }).click();
+  await expect(page.getByRole("heading", { name: "O álbum da festa" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("heading", { name: "Pódio da festa" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("heading", { name: "Valeu pela festa!" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await page.goto("/dashboard");
+  await expect(page.getByRole("link", { name: "Ver retrospectiva", exact: true })).toBeVisible();
+  await page.evaluate((token) => localStorage.setItem("dashboard-alcoolico:token", token), fotos[0].token);
+  await page.goto("/copo");
+  await expect(page.getByRole("link", { name: "Ver retrospectiva", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tirar selfie", exact: true })).toHaveCount(0);
+  await page.goto("/feed");
+  await expect(page.getByRole("link", { name: "Ver retrospectiva", exact: true })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Enviar mensagem no feed" })).toHaveCount(0);
+
+  let abrirUrl: string | undefined;
+  let destinoNotificacao: string | undefined;
+  const eventos = new Map<string, (evento: object) => void>();
+  runInNewContext(await readFile("public/notificacoes.js", "utf8"), {
+    self: {
+      location: { origin: "https://chopp.example" },
+      addEventListener: (nome: string, fn: (evento: object) => void) => eventos.set(nome, fn),
+      registration: { showNotification: async (_titulo: string, entrada: { data: { destino: string } }) => { destinoNotificacao = entrada.data.destino; } },
+      clients: { matchAll: async () => [], openWindow: async (url: string) => { abrirUrl = url; } },
+    },
+    URL,
+  });
+  let resultado: Promise<unknown> | undefined;
+  const waitUntil = (operacao: Promise<unknown>) => { resultado = operacao; };
+  eventos.get("push")?.({ data: { json: () => ({ destino: "/retrospectiva" }) }, waitUntil });
+  await resultado;
+  expect(destinoNotificacao).toBe("/retrospectiva");
+  eventos.get("notificationclick")?.({ notification: { close() {}, data: { destino: destinoNotificacao } }, waitUntil });
+  await resultado;
+  expect(abrirUrl).toBe("https://chopp.example/retrospectiva");
+});
+
 test("admin corrige volume e visibilidade da selfie e a previsão espera amostra suficiente", async ({ page, request }) => {
   await request.get(convite);
   const painel = async () => (await request.get("/api/dashboard")).json();
@@ -535,7 +629,7 @@ test("edição do perfil preserva o histórico e atualiza equipe e avatar", asyn
   await modal.getByLabel("Nome", { exact: true }).fill("Ana Rosa");
   await equipe.fill("Nova equipe");
   const seletor = page.waitForEvent("filechooser");
-  await modal.getByRole("button", { name: "Escolher foto" }).click();
+  await modal.getByRole("button", { name: "Enviar nova foto" }).click();
   await (await seletor).setFiles("public/icones/reacao-saude.png");
   await expect(modal.getByRole("button", { name: "Descartar seleção" })).toBeVisible();
   await salvar.click();
@@ -558,6 +652,11 @@ test("edição do perfil preserva o histórico e atualiza equipe e avatar", asyn
   const feed = await (await page.request.get("/api/feed", { headers })).json();
   expect(feed.itens[0]).toMatchObject({ nome: "Ana Rosa", area: "Nova equipe", foto: antes.fotos[0], avatar: fotoPerfil });
 
+  await page.goto("/dashboard");
+  const retratoNoPodio = page.getByRole("region", { name: "Pódio da festa" }).locator('img[src$="?tamanho=avatar"]');
+  await expect(retratoNoPodio).toHaveAttribute("src", `${fotoPerfil}?tamanho=avatar`);
+  await page.goto("/perfil");
+
   await page.getByRole("button", { name: "Editar perfil" }).click();
   await modal.getByRole("button", { name: "Remover foto" }).click();
   await salvar.click();
@@ -566,6 +665,44 @@ test("edição do perfil preserva o histórico e atualiza equipe e avatar", asyn
   expect(semFoto.participante.fotoPerfil).toBeNull();
   expect(semFoto.fotos).toEqual(antes.fotos);
   expect((await page.request.get(fotoPerfil)).status()).toBe(404);
+
+  const { copoId, foto: selfieSalva } = antes.selfiesPerfil[0];
+  const outroPerfil = await existente.json();
+  const usarSelfie = (cabecalhos: { "x-token": string }, nomeAtual: string, areaAtual: string) =>
+    page.request.patch("/api/eu", {
+      headers: cabecalhos,
+      multipart: { nome: nomeAtual, area: areaAtual, fotoPerfilCopoId: copoId },
+    });
+  expect((await usarSelfie({ "x-token": outroPerfil.token }, nome, "Equipe ocupada")).status()).toBe(404);
+
+  await page.getByRole("button", { name: "Editar perfil" }).click();
+  await modal.getByRole("button", { name: "Usar selfie enviada", exact: true }).click();
+  const opcao = modal.getByRole("button", { name: /Usar selfie 1/ });
+  await opcao.click();
+  await expect(opcao).toHaveAttribute("aria-pressed", "true");
+  await salvar.click();
+  await expect(modal).toBeHidden();
+  expect((await consultarPerfil()).participante).toMatchObject({ fotoPerfil: selfieSalva, fotoPerfilCopoId: copoId });
+
+  const moderar = (fotoOculta: boolean) => page.request.post("/api/admin", {
+    headers: admin, data: { acao: "corrigirCopo", id: copoId, fotoOculta },
+  });
+  expect((await moderar(true)).ok()).toBeTruthy();
+  const oculto = await consultarPerfil();
+  expect(oculto.participante.fotoPerfil).toBeNull();
+  expect(oculto.selfiesPerfil).toHaveLength(0);
+  expect((await usarSelfie(headers, "Ana Rosa", "Nova equipe")).status()).toBe(404);
+  expect((await moderar(false)).ok()).toBeTruthy();
+  expect((await consultarPerfil()).participante.fotoPerfil).toBe(selfieSalva);
+
+  const limpar = await page.request.post("/api/admin", {
+    headers: admin, data: { acao: "zerarRegistros", confirmacao: "ZERAR REGISTROS" },
+  });
+  expect(limpar.ok()).toBeTruthy();
+  const aposLimpeza = await consultarPerfil();
+  expect(aposLimpeza.fotos).toHaveLength(0);
+  expect(aposLimpeza.participante).toMatchObject({ fotoPerfil: selfieSalva, fotoPerfilCopoId: null });
+  expect((await page.request.get(selfieSalva)).ok()).toBeTruthy();
 });
 
 test("painel sugere instalação no celular e respeita quem dispensa a sugestão", async ({ browser, request, baseURL }) => {

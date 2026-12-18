@@ -4,6 +4,7 @@ import { ArrowUp, Camera, CircleAlert, MessageSquare, Send } from "lucide-react"
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
+import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { IconeCopos, LogoChoppBi } from "@/components/IconesChopp";
 import { IconeReacao } from "@/components/IconesReacoes";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
@@ -70,7 +71,7 @@ export default function FeedPage() {
           const mudouTopo =
             atual &&
             (feed.itens[0]?.id !== atual.itens[0]?.id || feed.itens.length > atual.itens.length);
-          if (rolado && mudouTopo) {
+          if (!feed.encerradaEm && rolado && mudouTopo) {
             setPendentes(feed);
           } else {
             setDados(feed);
@@ -261,7 +262,7 @@ export default function FeedPage() {
                 )}
               >
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {semConvite ? "Acesso pelo convite" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
+                {semConvite ? "Acesso pelo convite" : dados?.encerradaEm ? "Encerrada" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
               </span>
               {dados && (
                 <time className="tabular-nums" dateTime={dados.agora}>
@@ -274,7 +275,7 @@ export default function FeedPage() {
 
         <div className="hidden items-center gap-2 lg:flex">
           <NavegacaoEvento atual="feed" />
-          {token && (
+          {token && !dados?.encerradaEm && (
             <Link href="/copo" className={buttonVariants({ size: "touch" })}>
               <Camera className="size-4" aria-hidden="true" /> Registrar copo
             </Link>
@@ -283,7 +284,7 @@ export default function FeedPage() {
       </header>
 
       {/* Composer compacto de 1 linha */}
-      {token ? (
+      {dados?.encerradaEm ? <AvisoRetrospectiva /> : token ? (
         <Card className="border border-border ring-0 [--card-spacing:--spacing(2.5)]">
           <CardContent>
             <form
@@ -352,7 +353,7 @@ export default function FeedPage() {
                 <CardItemFeed
                   item={item}
                   fotoPrioritaria={item.tipo === "copo" && item.id === primeiraFoto}
-                  podeInteragir={Boolean(token)}
+                  podeInteragir={Boolean(token && !dados.encerradaEm)}
                   popId={popId}
                   aoReagir={alternarReacao}
                   aoComentar={enviarComentario}

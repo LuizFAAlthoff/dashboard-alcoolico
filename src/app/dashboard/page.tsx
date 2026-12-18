@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { AcessoNoCelular } from "@/components/AcessoNoCelular";
+import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { LinkBotaoChopp } from "@/components/BotaoChopp";
 import {
@@ -238,7 +239,7 @@ export default function Painel() {
                 )}
               >
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {semConvite ? "Acesso pelo convite" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
+                {semConvite ? "Acesso pelo convite" : dados?.ajustes.encerradaEm ? "Encerrada" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
               </span>
               {dados && (
                 <time className="hidden tabular-nums 2xl:inline" dateTime={dados.agora}>
@@ -272,7 +273,7 @@ export default function Painel() {
               </Dialog>
             </div>
           )}
-          {token && !modoTelao && (
+          {token && !modoTelao && !dados?.ajustes.encerradaEm && (
             <div className="hidden lg:block">
               <LinkBotaoChopp
                 href="/copo"
@@ -303,7 +304,8 @@ export default function Painel() {
         </div>
       </header>
 
-      {token && dados && !modoTelao && <AcessoNoCelular token={token} />}
+      {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
+      {token && dados && !dados.ajustes.encerradaEm && !modoTelao && <AcessoNoCelular token={token} />}
 
       {/* Faixa "Sua posição" no desktop */}
       {eu && !modoTelao && (
@@ -573,7 +575,7 @@ function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: st
                           <IconeLider className="size-7" />
                         </span>
                       )}
-                      <Retrato src={pessoa.selfie ?? pessoa.foto} nome={pessoa.nome}
+                      <Retrato src={pessoa.foto} nome={pessoa.nome}
                         className={cn(
                           "size-11 border border-white/35 sm:size-14",
                           indice === 0 && "size-14 border-primary/80 sm:size-17",

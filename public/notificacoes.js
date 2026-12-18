@@ -1,6 +1,11 @@
 self.addEventListener("install", (evento) => evento.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", (evento) => evento.waitUntil(self.clients.claim()));
 
+function caminhoAviso(destino) {
+  if (destino === "/dashboard" || destino === "/retrospectiva") return destino;
+  return "/feed";
+}
+
 self.addEventListener("push", (evento) => {
   let aviso = {};
   try {
@@ -13,13 +18,13 @@ self.addEventListener("push", (evento) => {
     body: mensagem || "Há novidades na festa.",
     icon: "/icon.png",
     tag,
-    data: { destino: destino === "/dashboard" ? "/dashboard" : "/feed" },
+    data: { destino: caminhoAviso(destino) },
   }));
 });
 
 self.addEventListener("notificationclick", (evento) => {
   evento.notification.close();
-  const caminho = evento.notification.data?.destino === "/dashboard" ? "/dashboard" : "/feed";
+  const caminho = caminhoAviso(evento.notification.data?.destino);
   const endereco = new URL(caminho, self.location.origin).href;
   evento.waitUntil((async () => {
     const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

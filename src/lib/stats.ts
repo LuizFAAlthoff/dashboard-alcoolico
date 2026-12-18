@@ -4,6 +4,10 @@ import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, Tip
 
 const fotoUrl = (chave: string | null) => (chave ? `/api/fotos/${chave}` : null);
 export const selfiePublica = (copo: Copo) => fotoUrl(copo.fotoOculta ? null : copo.foto);
+export function fotoPerfilPublica(perfil: Participante | undefined, copo?: Copo) {
+  if (perfil?.fotoPerfil) return fotoUrl(perfil.fotoPerfil);
+  return copo && copo.participanteId === perfil?.id && copo.id === perfil.fotoPerfilCopoId ? selfiePublica(copo) : null;
+}
 const MIN = 60_000;
 
 export const chaveArea = (area: string) =>
@@ -69,7 +73,7 @@ export function calcularDashboard(
         copos: meus.length,
         litros: somarVolume(meus) / 1000,
         ultimoCopo: ultimo?.criadoEm ?? null,
-        foto: fotoUrl(p.fotoPerfil ?? null) ?? selfie,
+        foto: fotoPerfilPublica(p, p.fotoPerfilCopoId ? meus.find((copo) => copo.id === p.fotoPerfilCopoId) : undefined) ?? selfie,
         selfie,
         naJanela: meus.filter((c) => ts(c) >= inicioJanela && ts(c) <= agora).length,
       };
@@ -246,7 +250,7 @@ export type ItemFeed =
       minhasReacoes: TipoReacao[];
     };
 
-export type FeedDados = ReturnType<typeof calcularFeed>;
+export type FeedDados = ReturnType<typeof calcularFeed> & { encerradaEm?: string };
 
 export function calcularFeed(
   participantes: Participante[],
@@ -259,10 +263,16 @@ export function calcularFeed(
   const pessoa = new Map(participantes.map((p) => [p.id, p]));
   const porPessoa = new Map<string, Copo[]>();
   const avatarPorPessoa = new Map<string, string | null>();
-  const avatarDe = (id: string) => fotoUrl(pessoa.get(id)?.fotoPerfil ?? null) ?? avatarPorPessoa.get(id) ?? null;
+  const copoPorId = new Map<string, Copo>();
+  const avatarDe = (id: string) => {
+    const perfil = pessoa.get(id);
+    const copo = perfil?.fotoPerfilCopoId ? copoPorId.get(perfil.fotoPerfilCopoId) : undefined;
+    return fotoPerfilPublica(perfil, copo) ?? avatarPorPessoa.get(id) ?? null;
+  };
   const ordem = new Map<string, number>();
 
   for (const c of copos) {
+    copoPorId.set(c.id, c);
     const lista = porPessoa.get(c.participanteId) ?? [];
     lista.push(c);
     porPessoa.set(c.participanteId, lista);

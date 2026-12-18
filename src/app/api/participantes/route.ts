@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { comAcessoEvento, limparTexto } from "@/lib/api";
+import { comAcessoEvento, festaEncerrada, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
 
 async function _POST(req: Request) {
@@ -39,6 +39,7 @@ async function _POST(req: Request) {
     });
   }
 
+  if ((await db.ajustes()).encerradaEm) return festaEncerrada();
   return Response.json({ erro: "Tente entrar novamente." }, { status: 409 });
 }
 
