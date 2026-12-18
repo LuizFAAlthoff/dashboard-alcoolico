@@ -1,371 +1,869 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Camera, CircleAlert, Maximize2, Minimize2 } from "lucide-react";
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { BarraInferior } from "@/components/BarraInferior";
+import { LinkBotaoChopp } from "@/components/BotaoChopp";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+  IconeAreaSedenta,
+  IconeCopos,
+  IconeEmbalado,
+  IconeEstoque,
+  IconeLider,
+  IconeLitros,
+  IconeMedia,
+  IconeParticipantes,
+  IconeRitmo,
+  IconeUltimaRodada,
+  LogoChoppBi,
+  MedalhaPosicao,
+} from "@/components/IconesChopp";
+import { NavegacaoEvento } from "@/components/NavegacaoEvento";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
 import type { Dashboard } from "@/lib/stats";
-import { hora, num, useToken } from "@/lib/cliente";
-import { QrEntrada, useUrlEntrada } from "@/components/QrEntrada";
+import { cn } from "@/lib/utils";
 
-// Cor das marcas dos gráficos: âmbar validado para o fundo escuro do painel (L 0.48–0.70).
-const COR_SERIE = "#c88a1a";
-const COR_GRADE = "#252b38";
-const COR_EIXO = "#8b93a7";
 const ATUALIZAR_MS = 5000;
+const LIMITE_RANKING_MOBILE = 5;
+const LIMITE_RANKING_DESKTOP = 7;
+const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
+
+type EuResumo = {
+  participante: { id: string; nome: string; area: string };
+  copos: number;
+  posicao: number | null;
+};
+
+function calcularPrevisaoEstoque(kpis: Dashboard["kpis"], agora: string) {
+  if (kpis.estoqueRestanteL <= 0) return "Esgotado";
+  if (!kpis.fimPrevisto) return "Sem previsão";
+  const fim = new Date(kpis.fimPrevisto);
+  return fim.toDateString() === new Date(agora).toDateString()
+    ? hora(kpis.fimPrevisto)
+    : fim.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
 
 export default function Painel() {
-  const [d, setD] = useState<Dashboard | null>(null);
+  const [dados, setDados] = useState<Dashboard | null>(null);
+  const [eu, setEu] = useState<EuResumo | null>(null);
   const [offline, setOffline] = useState(false);
-  const urlEntrada = useUrlEntrada();
+  const [tentativa, setTentativa] = useState(0);
+  const [modoTelao, setModoTelao] = useState(false);
+  const fullscreenAtivo = useRef(false);
   const token = useToken();
 
   useEffect(() => {
-    let ativo = true;
-    const buscar = async () => {
+    const controle = new AbortController();
+    let intervalo: ReturnType<typeof setTimeout>;
+    async function buscar() {
       try {
-        const r = await fetch("/api/dashboard", { cache: "no-store" });
-        if (!r.ok) throw new Error();
-        const dados = await r.json();
-        if (ativo) {
-          setD(dados);
+        const resposta = await fetch("/api/dashboard", { cache: "no-store", signal: controle.signal });
+        const painel = await lerResposta<Dashboard>(resposta);
+        const tokenAtual = lerToken();
+        let meuResumo: EuResumo | null = null;
+        if (tokenAtual) {
+          const rEu = await fetch("/api/eu", {
+            headers: { "x-token": tokenAtual },
+            cache: "no-store",
+            signal: controle.signal,
+          }).catch(() => null);
+          if (rEu?.ok) {
+            meuResumo = await rEu.json().catch(() => null);
+          }
+        }
+        if (!controle.signal.aborted) {
+          setDados(painel);
+          setEu(meuResumo);
           setOffline(false);
         }
       } catch {
-        if (ativo) setOffline(true);
+        if (!controle.signal.aborted) setOffline(true);
+      } finally {
+        if (!controle.signal.aborted) intervalo = setTimeout(buscar, ATUALIZAR_MS);
       }
-    };
-    buscar();
-    const id = setInterval(buscar, ATUALIZAR_MS);
+    }
+    void buscar();
     return () => {
-      ativo = false;
-      clearInterval(id);
+      controle.abort();
+      clearTimeout(intervalo);
     };
+  }, [tentativa, token]);
+
+  const sairTelao = useCallback(() => {
+    fullscreenAtivo.current = false;
+    setModoTelao(false);
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
   }, []);
 
-  if (!d) return <main className="flex flex-1 items-center justify-center text-suave">Carregando o ETL...</main>;
+  const alternarTelao = useCallback(() => {
+    if (modoTelao) {
+      sairTelao();
+    } else {
+      setModoTelao(true);
+      const req = document.documentElement.requestFullscreen?.();
+      if (req && typeof req.then === "function") {
+        req
+          .then(() => {
+            fullscreenAtivo.current = true;
+          })
+          .catch(() => {
+            fullscreenAtivo.current = false;
+          });
+      }
+    }
+  }, [modoTelao, sairTelao]);
 
-  const { kpis, destaques } = d;
-  const pctEstoque = kpis.estoqueLitros > 0 ? kpis.estoqueRestanteL / kpis.estoqueLitros : 0;
+  useEffect(() => {
+    if (!modoTelao) return;
+    function aoTeclar(evento: KeyboardEvent) {
+      if (evento.key === "Escape") sairTelao();
+    }
+    function aoMudarFullscreen() {
+      if (fullscreenAtivo.current && !document.fullscreenElement) {
+        fullscreenAtivo.current = false;
+        setModoTelao(false);
+      }
+    }
+    window.addEventListener("keydown", aoTeclar);
+    document.addEventListener("fullscreenchange", aoMudarFullscreen);
+    document.addEventListener("webkitfullscreenchange", aoMudarFullscreen);
+    return () => {
+      window.removeEventListener("keydown", aoTeclar);
+      document.removeEventListener("fullscreenchange", aoMudarFullscreen);
+      document.removeEventListener("webkitfullscreenchange", aoMudarFullscreen);
+    };
+  }, [modoTelao, sairTelao]);
+
+  const percentualEstoque = dados?.kpis.estoqueLitros
+    ? Math.min(100, Math.max(0, (dados.kpis.estoqueRestanteL / dados.kpis.estoqueLitros) * 100))
+    : 0;
+  const estoqueCritico = Boolean(dados && (dados.kpis.estoqueRestanteL <= 0 || percentualEstoque <= 15));
 
   return (
-    <main className={`grid min-h-screen grid-cols-12 gap-4 p-5 ${token ? "pb-28 xl:pb-5" : ""} xl:h-screen xl:grid-rows-[auto_auto_minmax(0,1fr)_minmax(0,1fr)_auto]`}>
-      {/* Cabeçalho */}
-      <header className="col-span-12 flex items-center justify-between gap-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Dashboard Alcoólico <span className="text-cerveja">🍺</span>
-          </h1>
-          <p className="text-suave">
-            Business Intelligence aplicado à confraternização ·{" "}
-            <span className={offline ? "text-red-400" : "text-emerald-400"}>
-              ● {offline ? "reconectando..." : `ao vivo, atualizado às ${hora(d.agora)}`}
-            </span>
-          </p>
-        </div>
-        <div className="hidden items-center gap-4 rounded-2xl border border-borda bg-painel p-3 md:flex">
-          <div className="text-right">
-            <p className="font-semibold">Entre na base de dados</p>
-            <p className="text-sm text-suave">Aponte a câmera do celular</p>
-            <p className="font-mono text-xs text-suave">{urlEntrada}</p>
+    <main
+      className={cn(
+        "mx-auto w-full max-w-[1680px] space-y-3.5 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:space-y-4 lg:pt-5 lg:pb-6 xl:px-7",
+        modoTelao && "pb-6",
+      )}
+    >
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <LogoChoppBi className="size-10 shrink-0 sm:size-11" />
+          <div className="min-w-0">
+            <h1 className="text-[clamp(1.25rem,4vw,1.75rem)] leading-tight font-bold tracking-tight">CHOPP BI</h1>
+            <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground sm:text-sm">
+              <span className="hidden 2xl:inline">Business Intelligence aplicado à confraternização</span>
+              <span className="hidden 2xl:inline" aria-hidden="true">·</span>
+              <span
+                role="status"
+                className={cn(
+                  "inline-flex items-center gap-1.5 font-medium",
+                  offline ? "text-error" : dados && "text-success",
+                )}
+              >
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                {offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
+              </span>
+              {dados && (
+                <time className="tabular-nums" dateTime={dados.agora}>
+                  Atualizado às {hora(dados.agora)}
+                </time>
+              )}
+            </div>
           </div>
-          <QrEntrada tamanho={88} className="rounded-md" />
+        </div>
+
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 lg:w-auto lg:justify-end lg:gap-3">
+          {!modoTelao && <NavegacaoEvento atual="painel" />}
+          {token && !modoTelao && (
+            <div className="hidden lg:block">
+              <LinkBotaoChopp
+                href="/copo"
+                rotulo="Registrar copo"
+                compacto
+                icone={<Camera className="size-4" />}
+                className="w-auto"
+              />
+            </div>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="touch"
+            onClick={alternarTelao}
+            className="hidden rounded-full lg:inline-flex"
+          >
+            {modoTelao ? (
+              <>
+                <Minimize2 className="size-4" aria-hidden="true" /> Sair do telão
+              </>
+            ) : (
+              <>
+                <Maximize2 className="size-4" aria-hidden="true" /> Modo telão
+              </>
+            )}
+          </Button>
         </div>
       </header>
 
-      {/* KPIs */}
-      <section className="col-span-12 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi rotulo="Copos registrados" valor={num(kpis.copos)} />
-        <Kpi rotulo="Litros consumidos" valor={num(kpis.litros, 1)} sufixo="L" />
-        <Kpi rotulo="Ritmo atual" valor={num(kpis.ritmoHora, 0)} sufixo="copos/h" detalhe="última hora" />
-        <Kpi rotulo="Média por bebedor" valor={num(kpis.mediaPorPessoa, 1)} sufixo="copos" />
-        <Kpi
-          rotulo="Participantes"
-          valor={num(kpis.participantes)}
-          detalhe={`${kpis.ativos} ${kpis.ativos === 1 ? "ativo" : "ativos"} na última hora`}
-        />
-        <Kpi
-          rotulo="Previsão de fim do estoque"
-          valor={kpis.fimPrevisto ? hora(kpis.fimPrevisto) : kpis.estoqueRestanteL <= 0 ? "Acabou 😱" : "—"}
-          detalhe={`${num(kpis.estoqueRestanteL, 0)} de ${num(kpis.estoqueLitros, 0)} L restantes`}
-          barra={pctEstoque}
-        />
-      </section>
-
-      {/* Consumo ao longo da noite */}
-      <Card titulo="Consumo acumulado ao longo da noite" className="col-span-12 xl:col-span-8 xl:row-span-1">
-        {d.serie.length ? (
-          <ResponsiveContainer width="100%" height="100%" minHeight={220}>
-            <AreaChart data={d.serie} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
-              <defs>
-                <linearGradient id="preenchimento" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={COR_SERIE} stopOpacity={0.45} />
-                  <stop offset="100%" stopColor={COR_SERIE} stopOpacity={0.03} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid stroke={COR_GRADE} vertical={false} />
-              <XAxis
-                dataKey="t"
-                tickFormatter={hora}
-                stroke={COR_EIXO}
-                tickLine={false}
-                axisLine={false}
-                minTickGap={40}
-              />
-              <YAxis stroke={COR_EIXO} tickLine={false} axisLine={false} allowDecimals={false} width={48} />
-              <Tooltip
-                cursor={{ stroke: COR_EIXO, strokeDasharray: "3 3" }}
-                content={({ active, payload }) => {
-                  const p = payload?.[0]?.payload as Dashboard["serie"][number] | undefined;
-                  if (!active || !p) return null;
-                  return (
-                    <Dica>
-                      <p className="text-lg font-semibold tabular">{num(p.acumulado)} copos</p>
-                      <p className="text-suave">
-                        {num(p.litros, 1)} L · +{p.copos} entre {hora(p.t)} e{" "}
-                        {hora(new Date(new Date(p.t).getTime() + 15 * 60_000).toISOString())}
-                      </p>
-                    </Dica>
-                  );
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="acumulado"
-                stroke={COR_SERIE}
-                strokeWidth={2}
-                fill="url(#preenchimento)"
-                isAnimationActive={false}
-                activeDot={{ r: 5, stroke: "#141821", strokeWidth: 2, fill: COR_SERIE }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        ) : (
-          <Vazio>O gráfico começa no primeiro copo registrado.</Vazio>
-        )}
-      </Card>
-
-      {/* Ranking individual */}
-      <Card titulo="Ranking individual" className="col-span-12 xl:col-span-4 xl:row-span-2">
-        <ol className="h-full space-y-1.5 overflow-hidden">
-          {d.ranking
-            .filter((r) => r.copos > 0)
-            .slice(0, 12)
-            .map((r, i) => (
-              <li key={r.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 odd:bg-white/[0.02]">
-                <span className="w-7 text-center text-lg font-bold tabular text-suave">
-                  {["🥇", "🥈", "🥉"][i] ?? i + 1}
-                </span>
-                <Avatar src={r.foto} nome={r.nome} className="size-10" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{r.nome}</p>
-                  <p className="truncate text-xs text-suave">{r.area}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xl font-bold tabular">{r.copos}</p>
-                  <p className="text-xs text-suave tabular">{num(r.litros, 1)} L</p>
-                </div>
-              </li>
-            ))}
-          {!d.ranking.some((r) => r.copos > 0) && <Vazio>Ninguém bebeu ainda. Sério?</Vazio>}
-        </ol>
-      </Card>
-
-      {/* Por área */}
-      <Card titulo="Copos por área" className="col-span-12 md:col-span-6 xl:col-span-4">
-        {d.areas.some((a) => a.copos > 0) ? (
-          <ResponsiveContainer width="100%" height="100%" minHeight={200}>
-            <BarChart
-              data={d.areas.slice(0, 7)}
-              layout="vertical"
-              margin={{ top: 0, right: 40, bottom: 0, left: 0 }}
-              barCategoryGap={4}
-            >
-              <XAxis type="number" hide allowDecimals={false} />
-              <YAxis
-                type="category"
-                dataKey="area"
-                stroke={COR_EIXO}
-                tickLine={false}
-                axisLine={false}
-                width={130}
-                tick={{ fontSize: 13 }}
-              />
-              <Tooltip
-                cursor={{ fill: "rgba(255,255,255,0.04)" }}
-                content={({ active, payload }) => {
-                  const a = payload?.[0]?.payload as Dashboard["areas"][number] | undefined;
-                  if (!active || !a) return null;
-                  return (
-                    <Dica>
-                      <p className="text-lg font-semibold tabular">{a.copos} copos</p>
-                      <p className="text-suave">
-                        {a.area} · {a.pessoas} {a.pessoas === 1 ? "pessoa" : "pessoas"} ·{" "}
-                        {num(a.mediaPorPessoa, 1)} por pessoa
-                      </p>
-                    </Dica>
-                  );
-                }}
-              />
-              <Bar dataKey="copos" fill={COR_SERIE} radius={[0, 4, 4, 0]} isAnimationActive={false} maxBarSize={28}>
-                <LabelList dataKey="copos" position="right" fill="#e8eaf0" fontSize={13} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        ) : (
-          <Vazio>Aguardando a primeira área entrar no jogo.</Vazio>
-        )}
-      </Card>
-
-      {/* Destaques */}
-      <Card titulo="Insights gerados por IA*" className="col-span-12 md:col-span-6 xl:col-span-4">
-        <div className="flex h-full flex-col justify-between gap-3">
-          <Destaque
-            emoji="👑"
-            titulo="Líder absoluto"
-            texto={destaques.lider ? `${destaques.lider.nome}, com ${destaques.lider.copos} copos` : "Vaga em aberto"}
-          />
-          <Destaque
-            emoji="🏢"
-            titulo="Área mais sedenta (média por pessoa)"
-            texto={
-              destaques.areaMaisSedenta
-                ? `${destaques.areaMaisSedenta.area}: ${num(destaques.areaMaisSedenta.mediaPorPessoa, 1)} copos/pessoa`
-                : "Ainda sem dados"
-            }
-          />
-          <Destaque
-            emoji="🚀"
-            titulo="Mais embalado na última hora"
-            texto={
-              destaques.embalado
-                ? `${destaques.embalado.nome}, ${destaques.embalado.naJanela} ${destaques.embalado.naJanela === 1 ? "copo" : "copos"}`
-                : "Todo mundo de boa"
-            }
-          />
-          <p className="text-[11px] text-suave">*não, é só um sort() mesmo.</p>
-        </div>
-      </Card>
-
-      <footer className="col-span-12 -mt-1 flex items-center justify-between text-xs text-suave">
-        <FeedFotos feed={d.feed} />
-        <span className="flex flex-none gap-4 pl-4">
-          <Link href="/linha-do-tempo" className="hover:text-foreground">
-            Linha do tempo
-          </Link>
-          <Link href="/qr" className="hover:text-foreground">
-            QR para imprimir
-          </Link>
-        </span>
-      </footer>
-
-      {/* Quem está cadastrado neste aparelho (celular) ganha o atalho para registrar copo */}
-      {token && (
+      {/* Faixa rápida "Sua posição" para quem está logado */}
+      {eu && !modoTelao && (
         <Link
-          href="/copo"
-          className="fixed bottom-5 right-5 z-10 flex items-center gap-2 rounded-full bg-cerveja px-6 py-4 text-lg font-bold text-black shadow-[0_0_50px_-8px] shadow-cerveja/70 active:scale-95"
+          href="/perfil"
+          className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.08] px-3.5 py-2 text-sm transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          🍺 Peguei mais uma!
+          <span className="min-w-0 truncate">
+            <strong className="font-semibold text-foreground">Você ({eu.participante.nome}):</strong>{" "}
+            <span className="text-muted-foreground tabular-nums">
+              {num(eu.copos)} {eu.copos === 1 ? "copo" : "copos"} ·{" "}
+              {eu.posicao ? `${num(eu.posicao)}º no ranking` : "Ainda sem copos"}
+            </span>
+          </span>
+          <span className="shrink-0 text-xs font-semibold text-primary">Meu perfil →</span>
         </Link>
       )}
+
+      {dados ? (
+        <div className="grid min-w-0 gap-3 xl:grid-cols-6 xl:gap-3.5">
+          {/* KPIs principais: no topo em todas as larguras */}
+          <section
+            aria-label="Resumo de consumo"
+            className="order-1 grid min-w-0 grid-cols-2 gap-3 xl:col-span-2"
+          >
+            <Metrica
+              titulo="Copos registrados"
+              valor={num(dados.kpis.copos)}
+              icone={<IconeCopos className="size-9 sm:size-10" />}
+            />
+            <Metrica
+              titulo="Litros consumidos"
+              valor={num(dados.kpis.litros, 1)}
+              unidade="L"
+              icone={<IconeLitros className="size-9 sm:size-10" />}
+            />
+          </section>
+
+          {/* KPIs complementares no mobile: card único 2x2 compacto abaixo do gráfico */}
+          <Card
+            role="region"
+            aria-label="Ritmo, participantes e estoque"
+            className="order-3 border border-border bg-gradient-to-b from-white/[0.025] to-transparent ring-0 [--card-spacing:--spacing(3.5)] md:hidden"
+          >
+            <CardContent className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-xs text-muted-foreground">Ritmo atual</p>
+                  <span aria-hidden="true" className="shrink-0">
+                    <IconeRitmo className="size-6" />
+                  </span>
+                </div>
+                <p className="text-xl/7 font-semibold tabular-nums">
+                  {num(dados.kpis.ritmoHora)}{" "}
+                  <span className="text-xs font-normal text-muted-foreground">copos/h</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground">última hora</p>
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-xs text-muted-foreground">Média por bebedor</p>
+                  <span aria-hidden="true" className="shrink-0">
+                    <IconeMedia className="size-6" />
+                  </span>
+                </div>
+                <p className="text-xl/7 font-semibold tabular-nums">
+                  {num(dados.kpis.mediaPorPessoa, 1)}{" "}
+                  <span className="text-xs font-normal text-muted-foreground">copos</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  {num(dados.kpis.bebedores)} com registro
+                </p>
+              </div>
+              <div className="min-w-0 space-y-0.5 border-t border-border/70 pt-2.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-xs text-muted-foreground">Participantes</p>
+                  <span aria-hidden="true" className="shrink-0">
+                    <IconeParticipantes className="size-6" />
+                  </span>
+                </div>
+                <p className="text-xl/7 font-semibold tabular-nums">{num(dados.kpis.participantes)}</p>
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  {num(dados.kpis.ativos)} {dados.kpis.ativos === 1 ? "ativo" : "ativos"} na hora
+                </p>
+              </div>
+              <div className="min-w-0 space-y-1 border-t border-border/70 pt-2.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-xs text-muted-foreground">Previsão de fim do estoque</p>
+                  <span aria-hidden="true" className="shrink-0">
+                    {estoqueCritico ? (
+                      <IconeUltimaRodada className="size-6" />
+                    ) : (
+                      <IconeEstoque className="size-6" />
+                    )}
+                  </span>
+                </div>
+                <p
+                  className={cn(
+                    "text-lg/6 font-semibold whitespace-nowrap tabular-nums",
+                    dados.kpis.estoqueRestanteL <= 0 ? "text-error" : "text-foreground",
+                  )}
+                >
+                  {calcularPrevisaoEstoque(dados.kpis, dados.agora)}
+                </p>
+                <Progress
+                  value={percentualEstoque}
+                  aria-label="Percentual do estoque restante"
+                  className="[&_[data-slot=progress-indicator]]:transition-none [&_[data-slot=progress-track]]:h-1.5"
+                />
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  {num(dados.kpis.estoqueRestanteL, 1)} de {num(dados.kpis.estoqueLitros)} L
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* KPIs complementares em md+ e telão xl+: 4 cards dedicados */}
+          <section
+            aria-label="Ritmo, participantes e estoque"
+            className="order-3 hidden min-w-0 grid-cols-4 gap-3 md:grid xl:order-2 xl:col-span-4"
+          >
+            <Metrica
+              titulo="Ritmo atual"
+              valor={num(dados.kpis.ritmoHora)}
+              unidade="copos/h"
+              detalhe="última hora"
+              icone={<IconeRitmo className="size-9 sm:size-10" />}
+            />
+            <Metrica
+              titulo="Média por bebedor"
+              valor={num(dados.kpis.mediaPorPessoa, 1)}
+              unidade="copos"
+              detalhe={`${num(dados.kpis.bebedores)} com registro`}
+              icone={<IconeMedia className="size-9 sm:size-10" />}
+            />
+            <Metrica
+              titulo="Participantes"
+              valor={num(dados.kpis.participantes)}
+              detalhe={`${num(dados.kpis.ativos)} ${dados.kpis.ativos === 1 ? "ativo na última hora" : "ativos na última hora"}`}
+              icone={<IconeParticipantes className="size-9 sm:size-10" />}
+            />
+            <CardEstoque
+              kpis={dados.kpis}
+              agora={dados.agora}
+              percentual={percentualEstoque}
+              critico={estoqueCritico}
+            />
+          </section>
+
+          {/* Corpo principal: no mobile vem logo após os 2 KPIs principais (order-2); no xl+ ocupa a área central */}
+          <div className="order-2 grid min-w-0 gap-3 xl:order-3 xl:col-span-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
+            <div className="grid min-w-0 content-start gap-3 xl:gap-4">
+              <Grafico dados={dados} />
+
+              <div className="hidden gap-4 lg:grid lg:grid-cols-2">
+                <Card
+                  role="region"
+                  aria-labelledby="copos-por-area"
+                  className="min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(4)]"
+                >
+                  <CardHeader>
+                    <h2 id="copos-por-area" className="text-base font-semibold tracking-tight">
+                      Copos por área
+                    </h2>
+                  </CardHeader>
+                  <CardContent>
+                    <RankingAreas dados={dados.areas} />
+                  </CardContent>
+                </Card>
+
+                <CardInsights dados={dados} headingId="insights-desktop" />
+              </div>
+            </div>
+
+            <Card
+              role="region"
+              aria-labelledby="ranking-individual"
+              className="hidden min-w-0 flex-col gap-2 border border-border ring-0 [--card-spacing:--spacing(4)] lg:flex"
+            >
+              <CardHeader>
+                <h2 id="ranking-individual" className="text-base font-semibold tracking-tight">
+                  Ranking individual
+                </h2>
+              </CardHeader>
+              <CardContent className="min-w-0 flex-1">
+                <RankingPessoas
+                  dados={dados.ranking}
+                  limite={LIMITE_RANKING_DESKTOP}
+                  meuId={eu?.participante.id}
+                />
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Insights e Rankings com abas exclusivos de mobile/tablet (<lg) */}
+          <div className="order-4 space-y-3 lg:hidden">
+            <CardInsights dados={dados} headingId="insights-mobile" />
+
+            <Card role="region" aria-labelledby="rankings" className="min-w-0 border border-border ring-0">
+              <CardHeader>
+                <h2 id="rankings" className="text-lg leading-6 font-semibold tracking-tight">
+                  Rankings
+                </h2>
+              </CardHeader>
+              <CardContent>
+                <Tabs defaultValue="pessoas" className="min-w-0 flex-col gap-3">
+                  <TabsList
+                    variant="segmented"
+                    aria-label="Tipo de ranking"
+                    className="grid h-auto w-full grid-cols-2"
+                  >
+                    <TabsTrigger value="pessoas" className="segmented-item min-h-11 text-sm">
+                      Pessoas
+                    </TabsTrigger>
+                    <TabsTrigger value="areas" className="segmented-item min-h-11 text-sm">
+                      Áreas
+                    </TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="pessoas" className="min-w-0">
+                    <RankingPessoas
+                      dados={dados.ranking}
+                      limite={LIMITE_RANKING_MOBILE}
+                      meuId={eu?.participante.id}
+                    />
+                  </TabsContent>
+                  <TabsContent value="areas" className="min-w-0">
+                    <RankingAreas dados={dados.areas} />
+                  </TabsContent>
+                </Tabs>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      ) : offline ? (
+        <Alert variant="destructive" className="p-4">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Não foi possível carregar o painel</AlertTitle>
+          <AlertDescription>Confira sua conexão e tente novamente.</AlertDescription>
+          <Button
+            type="button"
+            size="touch"
+            variant="secondary"
+            className="col-start-2 mt-2 justify-self-start"
+            onClick={() => setTentativa((n) => n + 1)}
+          >
+            Tentar novamente
+          </Button>
+        </Alert>
+      ) : (
+        <div role="status" aria-label="Carregando painel" className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+            <Skeleton className="h-24 motion-reduce:animate-none" />
+            <Skeleton className="h-24 motion-reduce:animate-none" />
+            <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
+            <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
+            <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
+            <Skeleton className="hidden h-24 motion-reduce:animate-none xl:block" />
+          </div>
+          <Skeleton className="h-72 motion-reduce:animate-none" />
+        </div>
+      )}
+
+      {!modoTelao && <BarraInferior atual="painel" />}
     </main>
   );
 }
 
-function FeedFotos({ feed }: { feed: Dashboard["feed"] }) {
-  if (!feed.length) return <span />;
-  return (
-    <div className="flex min-w-0 items-center gap-3 overflow-hidden">
-      <span className="flex-none font-medium uppercase tracking-wider">Últimos copos</span>
-      {feed.slice(0, 10).map((f) => (
-        <span key={f.id} className="flex flex-none items-center gap-2 rounded-full bg-painel py-1 pl-1 pr-3">
-          <Avatar src={f.foto} nome={f.nome} className="size-7" />
-          <span className="text-foreground">{f.nome.split(" ")[0]}</span>
-          <span className="tabular">
-            #{f.n} · {hora(f.criadoEm)}
-          </span>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function Kpi({
-  rotulo,
+function Metrica({
+  titulo,
   valor,
-  sufixo,
+  unidade,
   detalhe,
-  barra,
+  icone,
 }: {
-  rotulo: string;
+  titulo: string;
   valor: string;
-  sufixo?: string;
+  unidade?: string;
   detalhe?: string;
-  barra?: number;
+  icone: ReactNode;
 }) {
   return (
-    <div className="flex flex-col justify-between gap-1 rounded-2xl border border-borda bg-painel p-4">
-      <p className="text-sm text-suave">{rotulo}</p>
-      <p className="tabular text-4xl font-bold tracking-tight">
-        {valor}
-        {sufixo && <span className="ml-1.5 text-base font-medium text-suave">{sufixo}</span>}
-      </p>
-      {barra !== undefined && (
-        <div className="h-2 overflow-hidden rounded-full bg-borda" role="meter" aria-valuenow={Math.round(barra * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Estoque restante">
-          <div className="h-full rounded-full" style={{ width: `${Math.round(barra * 100)}%`, background: COR_SERIE }} />
+    <Card className="relative min-w-0 justify-between gap-1 border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:[--card-spacing:--spacing(3.5)]">
+      <CardHeader className="flex items-start justify-between gap-2">
+        <p className="text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm">{titulo}</p>
+        <span className="hidden shrink-0 min-[360px]:inline-flex" aria-hidden="true">
+          {icone}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-1.5 text-2xl/8 font-semibold tracking-tight tabular-nums sm:text-3xl/9">
+          <span className="wrap-anywhere">{valor}</span>
+          {unidade && <span className="text-xs font-medium text-muted-foreground sm:text-sm">{unidade}</span>}
         </div>
+        {detalhe && <p className="text-xs text-muted-foreground tabular-nums">{detalhe}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CardEstoque({
+  kpis,
+  agora,
+  percentual,
+  critico,
+}: {
+  kpis: Dashboard["kpis"];
+  agora: string;
+  percentual: number;
+  critico: boolean;
+}) {
+  const previsao = calcularPrevisaoEstoque(kpis, agora);
+
+  return (
+    <Card
+      role="region"
+      aria-labelledby="estoque"
+      className="min-w-0 justify-between gap-1.5 border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:[--card-spacing:--spacing(3.5)]"
+    >
+      <CardHeader className="flex items-start justify-between gap-2">
+        <h2 id="estoque" className="text-[0.8125rem] leading-4 font-normal text-muted-foreground sm:text-sm">
+          Previsão de fim do estoque
+        </h2>
+        <span className="hidden shrink-0 min-[360px]:inline-flex" aria-hidden="true">
+          {critico ? (
+            <IconeUltimaRodada className="size-9 sm:size-10" />
+          ) : (
+            <IconeEstoque className="size-9 sm:size-10" />
+          )}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-1.5">
+        <p
+          className={cn(
+            "text-xl/7 font-semibold tracking-tight whitespace-nowrap tabular-nums sm:text-2xl/8 2xl:text-3xl/9",
+            kpis.estoqueRestanteL <= 0 ? "text-error" : "text-foreground",
+          )}
+        >
+          {kpis.fimPrevisto && kpis.estoqueRestanteL > 0 ? (
+            <time dateTime={kpis.fimPrevisto}>{previsao}</time>
+          ) : (
+            previsao
+          )}
+        </p>
+        <Progress
+          value={percentual}
+          aria-label="Percentual do estoque restante"
+          className="[&_[data-slot=progress-indicator]]:transition-none [&_[data-slot=progress-track]]:h-1.5"
+        />
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {num(kpis.estoqueRestanteL, 1)} de {num(kpis.estoqueLitros)} L restantes
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Grafico({ dados }: { dados: Dashboard }) {
+  return (
+    <Card
+      role="region"
+      aria-labelledby="consumo"
+      className="min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(3.5)] sm:[--card-spacing:--spacing(4)]"
+    >
+      <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2">
+        <h2 id="consumo" className="text-base font-semibold tracking-tight sm:text-lg">
+          Consumo acumulado
+        </h2>
+        <p className="text-xs text-muted-foreground tabular-nums sm:text-sm">
+          {num(dados.kpis.copos)} {dados.kpis.copos === 1 ? "copo no total" : "copos no total"}
+        </p>
+      </CardHeader>
+      <CardContent className="min-w-0 pl-2 sm:pl-3">
+        {dados.serie.length ? (
+          <ChartContainer
+            config={configuracaoGrafico}
+            className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-curve.recharts-area-curve]:drop-shadow-[0_0_6px_rgba(245,184,46,0.45)]"
+          >
+            <AreaChart accessibilityLayer data={dados.serie} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+              <defs>
+                <linearGradient id="consumo-preenchimento" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--color-acumulado)" stopOpacity={0.44} />
+                  <stop offset="100%" stopColor="var(--color-acumulado)" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} stroke="var(--border)" />
+              <XAxis
+                dataKey="t"
+                tickFormatter={hora}
+                tick={{ fill: "var(--muted-foreground)" }}
+                tickLine={false}
+                axisLine={false}
+                tickMargin={8}
+                minTickGap={28}
+                interval="preserveStartEnd"
+                padding={{ left: 4, right: 4 }}
+              />
+              <YAxis
+                width={43}
+                allowDecimals={false}
+                tickCount={5}
+                tick={{ fill: "var(--muted-foreground)" }}
+                tickLine={false}
+                axisLine={false}
+                tickMargin={5}
+                tickFormatter={(valor: number) =>
+                  valor >= 1000 ? Intl.NumberFormat("pt-BR", { notation: "compact" }).format(valor) : num(valor)
+                }
+              />
+              <ChartTooltip
+                isAnimationActive={false}
+                content={<ChartTooltipContent labelFormatter={(valor) => hora(String(valor))} />}
+              />
+              <Area
+                type="monotone"
+                dataKey="acumulado"
+                stroke="var(--color-acumulado)"
+                strokeWidth={2.75}
+                fill="url(#consumo-preenchimento)"
+                dot={dados.serie.length === 1 ? { r: 4, fill: "var(--primary)" } : false}
+                isAnimationActive={false}
+                activeDot={{ r: 4, fill: "var(--primary)" }}
+              />
+            </AreaChart>
+          </ChartContainer>
+        ) : (
+          <Vazio>O gráfico aparece depois do primeiro registro.</Vazio>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CardInsights({ dados, headingId }: { dados: Dashboard; headingId: string }) {
+  const { lider, areaMaisSedenta, embalado } = dados.destaques;
+  const temDados = dados.kpis.copos > 0;
+
+  return (
+    <Card
+      role="region"
+      aria-labelledby={headingId}
+      className="min-w-0 gap-2 border border-border bg-gradient-to-b from-white/[0.025] to-transparent ring-0 [--card-spacing:--spacing(4)]"
+    >
+      <CardHeader>
+        <h2 id={headingId} className="text-base font-semibold tracking-tight">
+          Insights gerados por IA*
+        </h2>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col justify-between space-y-3">
+        {temDados ? (
+          <>
+            <ul className="space-y-2.5">
+              {lider && (
+                <li className="flex items-center gap-3">
+                  <IconeLider className="size-10 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">Líder absoluto</p>
+                    <p className="wrap-anywhere text-sm font-semibold text-foreground tabular-nums">
+                      {lider.nome}, com {num(lider.copos)} {lider.copos === 1 ? "copo" : "copos"}
+                    </p>
+                  </div>
+                </li>
+              )}
+              {areaMaisSedenta && (
+                <li className="flex items-center gap-3">
+                  <IconeAreaSedenta className="size-10 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">Área mais sedenta (média por pessoa)</p>
+                    <p className="wrap-anywhere text-sm font-semibold text-foreground tabular-nums">
+                      {areaMaisSedenta.area}: {num(areaMaisSedenta.mediaPorPessoa, 1)} copos/pessoa
+                    </p>
+                  </div>
+                </li>
+              )}
+              <li className="flex items-center gap-3">
+                <IconeEmbalado className="size-10 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Mais embalado na última hora</p>
+                  <p className="wrap-anywhere text-sm font-semibold text-foreground tabular-nums">
+                    {embalado
+                      ? `${embalado.nome}, ${num(embalado.naJanela)} ${embalado.naJanela === 1 ? "copo" : "copos"}`
+                      : "Sem registros na última hora"}
+                  </p>
+                </div>
+              </li>
+            </ul>
+            <p className="text-[11px] text-muted-foreground">*não, é só um sort() mesmo.</p>
+          </>
+        ) : (
+          <Vazio>Os insights aparecem depois do primeiro registro.</Vazio>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function RankingPessoas({
+  dados,
+  limite = LIMITE_RANKING_MOBILE,
+  meuId,
+}: {
+  dados: Dashboard["ranking"];
+  limite?: number;
+  meuId?: string | null;
+}) {
+  const [expandido, setExpandido] = useState(false);
+  const pessoas = dados.filter((pessoa) => pessoa.copos > 0);
+  if (!pessoas.length) return <Vazio>Nenhum participante registrou copos ainda.</Vazio>;
+
+  return (
+    <>
+      <ol className="space-y-1.5">
+        {(expandido ? pessoas : pessoas.slice(0, limite)).map((pessoa, posicao) => {
+          const podio = posicao < 3;
+          const souEu = Boolean(meuId && meuId === pessoa.id);
+          const identidade = (
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+              <Retrato src={pessoa.foto} nome={pessoa.nome} />
+              <div className="min-w-0">
+                <p className="wrap-anywhere text-sm font-medium leading-tight">
+                  {pessoa.nome}
+                  {souEu && (
+                    <span className="ml-1.5 inline-block rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary uppercase">
+                      você
+                    </span>
+                  )}
+                </p>
+                <p className="wrap-anywhere text-xs text-muted-foreground">{pessoa.area}</p>
+              </div>
+            </div>
+          );
+
+          return (
+            <li
+              key={pessoa.id}
+              className={cn(
+                "grid min-h-12 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 sm:gap-2.5",
+                posicao === 0 && "border border-primary/30 bg-primary/[0.11]",
+                posicao === 1 && "border border-slate-300/20 bg-slate-300/[0.06]",
+                posicao === 2 && "border border-amber-600/25 bg-amber-600/[0.08]",
+                souEu && !podio && "border border-primary/35 bg-primary/[0.07]",
+                !podio && !souEu && "border border-transparent border-b-border/60 rounded-none",
+              )}
+            >
+              <MedalhaPosicao posicao={posicao + 1} />
+              {pessoa.foto ? (
+                <Link
+                  href={`/linha-do-tempo#participante-${pessoa.id}`}
+                  className="min-w-0 rounded-md hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {identidade}
+                </Link>
+              ) : (
+                identidade
+              )}
+              <div className="text-right tabular-nums">
+                <p className="text-sm font-semibold leading-tight">
+                  {num(pessoa.copos)} <span className="sr-only">{pessoa.copos === 1 ? "copo" : "copos"}</span>
+                </p>
+                <p className="text-xs text-muted-foreground">{num(pessoa.litros, 1)} L</p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {pessoas.length > limite && (
+        <Button
+          variant="ghost"
+          size="touch"
+          aria-expanded={expandido}
+          onClick={() => setExpandido(!expandido)}
+          className="mt-1 px-2"
+        >
+          {expandido ? "Ver menos pessoas" : `Ver todas as ${num(pessoas.length)} pessoas`}
+        </Button>
       )}
-      {detalhe && <p className="text-xs text-suave">{detalhe}</p>}
-    </div>
+    </>
   );
 }
 
-function Card({ titulo, className = "", children }: { titulo: string; className?: string; children?: React.ReactNode }) {
+function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
+  const [expandido, setExpandido] = useState(false);
+  const areas = dados.filter((area) => area.copos > 0);
+  if (!areas.length) return <Vazio>Nenhuma área registrou copos ainda.</Vazio>;
+
   return (
-    <section className={`flex min-h-0 flex-col gap-3 rounded-2xl border border-borda bg-painel p-4 ${className}`}>
-      <h2 className="text-sm font-medium uppercase tracking-wider text-suave">{titulo}</h2>
-      <div className="min-h-0 flex-1">{children}</div>
-    </section>
+    <>
+      <ol className="space-y-2.5">
+        {(expandido ? areas : areas.slice(0, LIMITE_RANKING_MOBILE)).map((area) => (
+          <li key={area.area} className="flex min-h-10 items-center gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="wrap-anywhere text-sm font-medium">{area.area}</p>
+                <p className="shrink-0 text-sm font-semibold tabular-nums">
+                  {num(area.copos)}{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {area.copos === 1 ? "copo" : "copos"}
+                  </span>
+                </p>
+              </div>
+              <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-background/80 ring-1 ring-inset ring-white/[0.06]">
+                <div
+                  className="h-full rounded-full border border-primary/40 bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#f5b82e] shadow-[0_0_12px_-2px_rgba(245,184,46,0.45)]"
+                  style={{ width: `${(area.copos / areas[0].copos) * 100}%` }}
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {areas.length > LIMITE_RANKING_MOBILE && (
+        <Button
+          variant="ghost"
+          size="touch"
+          aria-expanded={expandido}
+          onClick={() => setExpandido(!expandido)}
+          className="mt-1 px-2"
+        >
+          {expandido ? "Ver menos áreas" : `Ver todas as ${num(areas.length)} áreas`}
+        </Button>
+      )}
+    </>
   );
 }
 
-function Destaque({ emoji, titulo, texto }: { emoji: string; titulo: string; texto: string }) {
+function Retrato({ src, nome }: { src: string | null; nome: string }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-3xl">{emoji}</span>
-      <div className="min-w-0">
-        <p className="text-xs text-suave">{titulo}</p>
-        <p className="truncate text-lg font-semibold">{texto}</p>
-      </div>
-    </div>
+    <Avatar aria-hidden="true" className="size-8 shrink-0">
+      {src && <AvatarImage src={src} alt="" loading="lazy" />}
+      <AvatarFallback className="bg-secondary text-xs font-medium text-foreground">
+        {nome
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((parte) => parte[0]?.toUpperCase())
+          .join("") || "?"}
+      </AvatarFallback>
+    </Avatar>
   );
 }
 
-function Avatar({ src, nome, className = "" }: { src: string | null; nome: string; className?: string }) {
-  if (!src)
-    return (
-      <span className={`flex flex-none items-center justify-center rounded-full bg-borda font-bold ${className}`}>
-        {nome.charAt(0).toUpperCase()}
-      </span>
-    );
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={nome} className={`flex-none rounded-full object-cover ${className}`} />;
-}
-
-function Dica({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-lg border border-borda bg-[#0b0d12] px-3 py-2 text-sm shadow-xl">{children}</div>;
-}
-
-function Vazio({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-full min-h-32 items-center justify-center text-center text-suave">{children}</div>;
+function Vazio({ children }: { children: ReactNode }) {
+  return (
+    <Empty className="min-h-28 border-0 p-4 md:p-4">
+      <EmptyHeader>
+        <EmptyDescription>{children}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
 }

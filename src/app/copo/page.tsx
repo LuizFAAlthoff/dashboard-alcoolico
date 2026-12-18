@@ -1,189 +1,470 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Camera, Check, CheckCircle2, CircleAlert, Clock, Flame, ImagePlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { comprimirFoto, esquecerToken, hora, lerResposta, lerToken } from "@/lib/cliente";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BotaoChopp, type EstadoBotaoChopp } from "@/components/BotaoChopp";
+import { IconeTorneira } from "@/components/IconesChopp";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import { comprimirFoto, esquecerToken, hora, lerResposta, lerToken, num } from "@/lib/cliente";
+import { COOLDOWN_SEGUNDOS } from "@/lib/config";
+import { cn } from "@/lib/utils";
 
 type Eu = {
   participante: { id: string; nome: string; area: string };
   copos: number;
+  posicao?: number | null;
   ultimoCopo: string | null;
-  fotos: string[];
 };
 
-const FRASES = [
-  "O primeiro a gente nunca esquece. 🍻",
-  "Pipeline aquecido. Dados fluindo.",
-  "Três copos: amostra estatisticamente relevante.",
-  "Você já está acima da mediana da empresa. 📈",
-  "Outlier detectado.",
-  "Seu gráfico está em tendência de alta.",
-  "Isso não é consumo, é big data.",
-  "O fígado abriu um chamado no Jira.",
-  "Sem viés, só cerveja.",
-  "Lendário. Mas bebe uma água também! 💧",
-];
-/** Dados de quem está neste celular, ou null se não houver cadastro válido. */
-async function buscarEu(): Promise<Eu | null> {
-  const token = lerToken();
-  if (!token) return null;
-  const r = await fetch("/api/eu", { headers: { "x-token": token } });
-  if (r.status === 404) {
-    esquecerToken();
-    return null;
-  }
-  return lerResposta<Eu>(r);
-}
+type Registro = { copo: { criadoEm: string; foto: string | null }; total: number; posicao?: number };
 
-const frase = (n: number) => FRASES[Math.min(n, FRASES.length) - 1] ?? FRASES.at(-1)!;
+const LEGENDAS_RAPIDAS = [
+  "Trincando!",
+  "Mais uma!",
+  "Saúde!",
+  "Domingou!",
+  "Cadê o líder?",
+] as const;
+
+function prazoRegistro(ultimoCopo: string | null) {
+  return ultimoCopo ? Date.parse(ultimoCopo) + COOLDOWN_SEGUNDOS * 1000 : 0;
+}
 
 export default function Copo() {
   const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const galeria = useRef<HTMLInputElement>(null);
+  const acaoPrincipal = useRef<HTMLButtonElement>(null);
+  const tituloPrevia = useRef<HTMLHeadingElement>(null);
+  const emAndamento = useRef(false);
+  const tentativa = useRef<{ ultimoCopo: string | null; copos: number } | null>(null);
+  const focarAcao = useRef(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [eu, setEu] = useState<Eu | null>(null);
-  const [foto, setFoto] = useState<{ blob: Blob; url: string } | null>(null);
-  const [estado, setEstado] = useState<"pronto" | "processando" | "enviando" | "sucesso">("pronto");
-  const [erro, setErro] = useState<string | null>(null);
+  const [foto, setFoto] = useState<{ blob: Blob; url: string; largura: number; altura: number } | null>(null);
+  const [estado, setEstado] = useState<"pronto" | "processando" | "enviando">("pronto");
+  const [faseBotao, setFaseBotao] = useState<EstadoBotaoChopp>("idle");
+  const [badgeBumped, setBadgeBumped] = useState(false);
+  const [legenda, setLegenda] = useState("");
+  const [confirmado, setConfirmado] = useState(false);
+  const [posicaoConfirmada, setPosicaoConfirmada] = useState<number | null>(null);
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(true);
+  const [prazo, setPrazo] = useState(0);
+  const [agora, setAgora] = useState(0);
 
-  const carregar = useCallback(async () => {
-    const dados = await buscarEu();
-    if (dados) setEu(dados);
-    else router.replace("/");
+  const limparTimers = useCallback(() => {
+    for (const id of timers.current) clearTimeout(id);
+    timers.current = [];
+  }, []);
+
+  const agendar = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      timers.current = timers.current.filter((item) => item !== id);
+      fn();
+    }, ms);
+    timers.current.push(id);
+  }, []);
+
+  useEffect(() => limparTimers, [limparTimers]);
+
+  const voltarCadastro = useCallback((invalido: boolean) => {
+    esquecerToken();
+    router.replace(invalido ? "/?cadastro=invalido&destino=/copo" : "/?destino=/copo");
   }, [router]);
+
+  const buscarEu = useCallback(async (signal?: AbortSignal): Promise<Eu | null> => {
+    const token = lerToken();
+    if (!token) {
+      voltarCadastro(false);
+      return null;
+    }
+    const resposta = await fetch("/api/eu", { headers: { "x-token": token }, cache: "no-store", signal });
+    if (resposta.status === 404) {
+      voltarCadastro(true);
+      return null;
+    }
+    return lerResposta<Eu>(resposta);
+  }, [voltarCadastro]);
+
+  const carregar = useCallback(async (signal?: AbortSignal) => {
+    setCarregando(true);
+    setErro("");
+    try {
+      const dados = await buscarEu(signal);
+      if (dados) {
+        setEu(dados);
+        setAgora(Date.now());
+        setPrazo(prazoRegistro(dados.ultimoCopo));
+      }
+    } catch {
+      if (!signal?.aborted) setErro("Não foi possível carregar seu cadastro. Confira a conexão e tente novamente.");
+    } finally {
+      if (!signal?.aborted) setCarregando(false);
+    }
+  }, [buscarEu]);
 
   useEffect(() => {
-    buscarEu()
-      .then((dados) => (dados ? setEu(dados) : router.replace("/")))
-      .catch((e: Error) => setErro(e.message));
-  }, [router]);
+    const controle = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controle.signal.aborted) return carregar(controle.signal);
+    });
+    return () => controle.abort();
+  }, [carregar]);
 
-  async function escolher(e: React.ChangeEvent<HTMLInputElement>) {
-    const arquivo = e.target.files?.[0];
-    e.target.value = "";
-    if (!arquivo) return;
-    setErro(null);
+  useEffect(() => {
+    if (!foto) return;
+    return () => URL.revokeObjectURL(foto.url);
+  }, [foto]);
+
+  useEffect(() => {
+    if (!prazo || prazo <= Date.now()) return;
+    const atualizar = () => {
+      const instante = Date.now();
+      setAgora(instante);
+      if (instante >= prazo) window.clearInterval(intervalo);
+    };
+    const intervalo = window.setInterval(atualizar, 250);
+    document.addEventListener("visibilitychange", atualizar);
+    return () => {
+      window.clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", atualizar);
+    };
+  }, [prazo]);
+
+  useEffect(() => {
+    if (estado !== "pronto" || !focarAcao.current) return;
+    const destino = acaoPrincipal.current?.disabled ? tituloPrevia.current : acaoPrincipal.current;
+    destino?.focus({ preventScroll: true });
+    focarAcao.current = false;
+  }, [estado, foto]);
+
+  const espera = Math.max(0, Math.ceil((prazo - agora) / 1000));
+  const ocupado = estado !== "pronto";
+
+  async function escolher(evento: React.ChangeEvent<HTMLInputElement>) {
+    const arquivo = evento.target.files?.[0];
+    evento.target.value = "";
+    if (!arquivo || emAndamento.current) return;
+    emAndamento.current = true;
+    limparTimers();
+    setFaseBotao("idle");
+    setBadgeBumped(false);
+    setErro("");
     setEstado("processando");
     try {
-      const blob = await comprimirFoto(arquivo);
-      if (foto) URL.revokeObjectURL(foto.url);
-      setFoto({ blob, url: URL.createObjectURL(blob) });
-    } catch (e) {
-      setErro((e as Error).message);
-    }
-    setEstado("pronto");
-  }
-
-  async function registrar() {
-    if (!foto) return;
-    setErro(null);
-    setEstado("enviando");
-    try {
-      const form = new FormData();
-      form.append("foto", foto.blob, "selfie.jpg");
-      const r = await fetch("/api/copos", { method: "POST", headers: { "x-token": lerToken() ?? "" }, body: form });
-      await lerResposta(r);
-      URL.revokeObjectURL(foto.url);
-      setFoto(null);
-      setEstado("sucesso");
-      navigator.vibrate?.(200);
-      await carregar();
-    } catch (e) {
-      setErro((e as Error).message);
+      const comprimida = await comprimirFoto(arquivo);
+      setFoto({ ...comprimida, url: URL.createObjectURL(comprimida.blob) });
+      setConfirmado(false);
+      focarAcao.current = true;
+    } catch {
+      setErro("Não foi possível abrir a foto. Tire outra selfie ou escolha outra imagem.");
+    } finally {
+      emAndamento.current = false;
       setEstado("pronto");
     }
   }
 
-  function trocarPessoa() {
-    if (!confirm("Sair deste celular? Seus copos continuam registrados, mas você precisará se cadastrar de novo.")) return;
-    esquecerToken();
-    router.replace("/");
+  function confirmar(dados: Eu, posicao?: number | null) {
+    setEu(dados);
+    setAgora(Date.now());
+    setPrazo(prazoRegistro(dados.ultimoCopo));
+    setFoto(null);
+    setLegenda("");
+    setConfirmado(true);
+    setPosicaoConfirmada(posicao ?? dados.posicao ?? null);
+    focarAcao.current = true;
+    limparTimers();
+    setFaseBotao("done");
+    setBadgeBumped(true);
+    const reduzido = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    agendar(() => setBadgeBumped(false), reduzido ? 50 : 550);
+    if (reduzido) {
+      agendar(() => setFaseBotao("idle"), 900);
+    } else {
+      agendar(() => {
+        setFaseBotao("draining");
+        agendar(() => setFaseBotao("idle"), 780);
+      }, 1250);
+    }
   }
 
-  if (!eu) {
-    return (
-      <main className="flex flex-1 items-center justify-center px-6 text-center text-suave">
-        {erro ?? "Carregando..."}
-      </main>
-    );
-  }
+  async function registrar() {
+    if (!eu || !foto || emAndamento.current || prazo > Date.now()) return;
+    emAndamento.current = true;
+    limparTimers();
+    setErro("");
+    setEstado("enviando");
+    setFaseBotao("pouring");
+    try {
+      let dadosAtuais = eu;
+      if (tentativa.current) {
+        const dados = await buscarEu();
+        if (!dados) {
+          setFaseBotao("idle");
+          return;
+        }
+        const anterior = tentativa.current;
+        tentativa.current = null;
+        const ultimoRegistro = dados.ultimoCopo ? Date.parse(dados.ultimoCopo) : 0;
+        const registroAnterior = anterior.ultimoCopo ? Date.parse(anterior.ultimoCopo) : 0;
+        if (ultimoRegistro > registroAnterior || dados.copos > anterior.copos) {
+          confirmar(dados, dados.posicao ?? null);
+          return;
+        }
+        dadosAtuais = dados;
+      }
 
-  const abrirCamera = () => input.current?.click();
+      const token = lerToken();
+      if (!token) {
+        setFaseBotao("idle");
+        return voltarCadastro(false);
+      }
+      const formulario = new FormData();
+      formulario.append("foto", foto.blob, "selfie.jpg");
+      if (legenda.trim()) formulario.append("legenda", legenda.trim());
+      tentativa.current = { ultimoCopo: dadosAtuais.ultimoCopo, copos: dadosAtuais.copos };
+      const resposta = await fetch("/api/copos", { method: "POST", headers: { "x-token": token }, body: formulario });
+      if (resposta.status === 401) {
+        setFaseBotao("idle");
+        return voltarCadastro(true);
+      }
+      if (resposta.status === 429) {
+        tentativa.current = null;
+        setFaseBotao("idle");
+        const segundos = Number(resposta.headers.get("Retry-After")) || COOLDOWN_SEGUNDOS;
+        const instante = Date.now();
+        setAgora(instante);
+        setPrazo(instante + segundos * 1000);
+        setErro("Aguarde o tempo indicado para registrar outro copo. Sua foto foi mantida.");
+        return;
+      }
+      if (resposta.status >= 400 && resposta.status < 500) tentativa.current = null;
+      const { copo, total, posicao } = await lerResposta<Registro>(resposta);
+      tentativa.current = null;
+      confirmar(
+        {
+          ...dadosAtuais,
+          copos: total,
+          posicao: posicao ?? dadosAtuais.posicao,
+          ultimoCopo: copo.criadoEm,
+        },
+        posicao,
+      );
+    } catch (falha) {
+      setFaseBotao("idle");
+      setErro(falha instanceof TypeError
+        ? "A conexão falhou. Sua foto foi mantida. Tente novamente para verificar o registro."
+        : `${(falha as Error).message} Sua foto foi mantida.`);
+    } finally {
+      emAndamento.current = false;
+      setEstado("pronto");
+    }
+  }
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-6 py-8">
-      <header className="flex items-start justify-between">
-        <div>
-          <p className="text-sm text-suave">Olá,</p>
-          <h1 className="text-2xl font-bold">{eu.participante.nome}</h1>
-          <p className="text-sm text-suave">{eu.participante.area}</p>
-        </div>
-        <div className="text-right">
-          <p className="tabular text-5xl font-bold text-cerveja">{eu.copos}</p>
-          <p className="text-sm text-suave">{eu.copos === 1 ? "copo" : "copos"}</p>
-        </div>
+    <main className="mx-auto flex w-full max-w-[512px] flex-1 flex-col gap-5 px-4 pt-3 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pt-8">
+      <header className="flex items-center justify-between gap-2 border-b border-border pb-2">
+        <Link href="/dashboard" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "-ml-2 px-2")}>
+          <ArrowLeft className="size-5" aria-hidden="true" /> Painel
+        </Link>
+        <Link href="/feed" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "-mr-2 px-2 text-muted-foreground")}>
+          <Flame className="size-4" aria-hidden="true" /> Feed
+        </Link>
       </header>
 
-      <input ref={input} type="file" accept="image/*" capture="user" className="hidden" onChange={escolher} />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Registrar copo</h1>
+          {eu && (
+            <p className="wrap-anywhere text-muted-foreground">
+              <span className="block font-medium text-foreground">{eu.participante.nome}</span>
+              <span className="block text-sm">{eu.participante.area}</span>
+            </p>
+          )}
+        </div>
+        {eu && (
+          <div className="max-w-full shrink-0 text-right">
+            <p className="text-4xl/10 font-semibold tracking-tight tabular-nums">{num(eu.copos)}</p>
+            <p className="text-sm text-muted-foreground">{eu.copos === 1 ? "copo" : "copos"}</p>
+          </div>
+        )}
+      </div>
 
-      {foto ? (
-        <section className="space-y-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={foto.url} alt="Sua selfie" className="aspect-[3/4] w-full rounded-2xl object-cover" />
-          <button
-            onClick={registrar}
-            disabled={estado === "enviando"}
-            className="w-full rounded-2xl bg-cerveja py-5 text-xl font-bold text-black disabled:opacity-50"
-          >
-            {estado === "enviando" ? "Registrando..." : "Registrar copo 🍺"}
-          </button>
-          <button onClick={abrirCamera} className="w-full py-2 text-suave underline">
-            Tirar outra foto
-          </button>
-        </section>
-      ) : (
-        <section className="flex flex-1 flex-col justify-center gap-4">
-          {estado === "sucesso" && (
-            <div className="rounded-2xl border border-cerveja/40 bg-cerveja/10 p-5 text-center">
-              <p className="text-lg font-semibold">Copo nº {eu.copos} registrado!</p>
-              <p className="text-espuma/80">{frase(eu.copos)}</p>
+      {carregando && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner aria-hidden="true" /> Carregando cadastro…
+        </p>
+      )}
+
+      {eu && (
+        <>
+          <input ref={camera} type="file" accept="image/*" capture="user" tabIndex={-1} className="sr-only" onChange={escolher} />
+          <input ref={galeria} type="file" accept="image/*" tabIndex={-1} className="sr-only" onChange={escolher} />
+
+          <div role="status" aria-atomic="true" className={confirmado ? "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" : "absolute"}>
+            {confirmado && (
+              <Alert role="presentation" className="rounded-xl border-success/30 p-4">
+                <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
+                <AlertTitle>Copo registrado</AlertTitle>
+                <AlertDescription className="space-y-3">
+                  <span className="block">
+                    {num(eu.copos)} {eu.copos === 1 ? "copo registrado" : "copos registrados"} no total
+                    {posicaoConfirmada ? ` · ${num(posicaoConfirmada)}º no ranking.` : "."}
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    <Link href="/feed" className={cn(buttonVariants({ size: "sm", variant: "secondary" }), "h-10 px-3")}>
+                      Ver no feed
+                    </Link>
+                    <Link href="/dashboard" className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-10 px-3")}>
+                      Ver painel
+                    </Link>
+                  </span>
+                </AlertDescription>
+              </Alert>
+            )}
+          </div>
+
+          {foto ? (
+            <section aria-labelledby="preview" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <h2 ref={tituloPrevia} id="preview" tabIndex={-1} className="text-lg leading-6 font-semibold">
+                  Prévia da selfie
+                </h2>
+                <Button type="button" variant="ghost" size="touch" disabled={ocupado} onClick={() => camera.current?.click()}>
+                  Tirar outra foto
+                </Button>
+              </div>
+              <div className="flex items-center justify-center rounded-xl border border-border bg-card p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="h-auto max-h-[36dvh] max-w-full rounded-md object-contain" />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="legenda-copo">Legenda para o feed (opcional)</Label>
+                <Input
+                  id="legenda-copo"
+                  value={legenda}
+                  onChange={(e) => setLegenda(e.target.value)}
+                  maxLength={140}
+                  disabled={ocupado}
+                  placeholder="Ex.: Primeira gelada do dia!"
+                  className="h-11 bg-card px-3 text-base md:text-base"
+                />
+                <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
+                  {LEGENDAS_RAPIDAS.map((sugestao) => {
+                    const selecionada = legenda === sugestao;
+                    return (
+                      <button
+                        key={sugestao}
+                        type="button"
+                        disabled={ocupado}
+                        aria-pressed={selecionada}
+                        onClick={() => setLegenda((atual) => (atual === sugestao ? "" : sugestao))}
+                        className={cn(
+                          "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          selecionada
+                            ? "border-transparent bg-[#eef1f7] text-[#0b0d12] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                            : "border-white/[0.10] bg-white/[0.04] text-muted-foreground hover:border-white/[0.22] hover:bg-white/[0.08] hover:text-foreground",
+                        )}
+                      >
+                        {selecionada && (
+                          <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+                        )}
+                        {sugestao}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <p className="text-sm text-muted-foreground">A selfie será enviada ao registrar o copo.</p>
+            </section>
+          ) : (
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => camera.current?.click()}
+                className="flex w-full flex-col items-center gap-3 rounded-xl border border-dashed border-primary/45 bg-card px-4 py-8 text-center touch-manipulation transition-colors hover:border-primary hover:bg-card/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+              >
+                <span className="grid size-16 place-items-center rounded-2xl border border-primary/30 bg-background">
+                  <IconeTorneira className="size-12" />
+                </span>
+                <span className="space-y-1">
+                  <span className="block text-lg leading-6 font-semibold text-foreground">Toque para tirar selfie</span>
+                  <span className="block text-sm text-muted-foreground">Abra a câmera frontal e registre seu copo.</span>
+                </span>
+              </button>
+              <div className="flex justify-center">
+                <Button type="button" size="touch" variant="ghost" disabled={ocupado} onClick={() => galeria.current?.click()} className="text-muted-foreground">
+                  <ImagePlus className="size-4" aria-hidden="true" /> Escolher da galeria
+                </Button>
+              </div>
             </div>
           )}
-          <button
-            onClick={abrirCamera}
-            disabled={estado === "processando"}
-            className="flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-full bg-cerveja text-black shadow-[0_0_80px_-10px] shadow-cerveja/60 transition active:scale-95 disabled:opacity-50"
-          >
-            <span className="text-7xl">🍺</span>
-            <span className="text-2xl font-bold">{estado === "processando" ? "Processando..." : "Peguei mais uma!"}</span>
-            <span className="text-sm opacity-70">tire uma selfie com o copo</span>
-          </button>
-          {eu.ultimoCopo && <p className="text-center text-sm text-suave">Último copo às {hora(eu.ultimoCopo)}</p>}
-        </section>
+        </>
       )}
 
-      {erro && <p className="rounded-lg bg-red-500/15 px-4 py-3 text-sm text-red-300">{erro}</p>}
+      {erro && (
+        <div className="space-y-2">
+          <Alert variant="destructive" className="rounded-xl p-3">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription>{erro}</AlertDescription>
+          </Alert>
+          {!eu && (
+            <Button type="button" size="touch" variant="secondary" onClick={() => void carregar()}>
+              Tentar novamente
+            </Button>
+          )}
+        </div>
+      )}
 
-      {eu.fotos.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium text-suave">Sua evolução até agora</h2>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {eu.fotos.map((f) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={f} src={f} alt="" className="size-16 flex-none rounded-lg object-cover" />
-            ))}
+      {eu && (
+        <>
+          {eu.ultimoCopo && (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
+              <Clock className="size-4" aria-hidden="true" /> Último copo às {hora(eu.ultimoCopo)}
+            </p>
+          )}
+
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)] lg:inset-x-auto lg:left-1/2 lg:w-full lg:max-w-[512px] lg:-translate-x-1/2 lg:rounded-t-xl lg:border-x">
+            <div className="mx-auto max-w-[512px] space-y-2 px-4 py-3">
+              {espera > 0 && (
+                <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
+                  Próximo registro em {espera} s
+                </p>
+              )}
+              <BotaoChopp
+                ref={acaoPrincipal}
+                estado={faseBotao}
+                pronto={Boolean(foto)}
+                badge={num(eu.copos)}
+                badgeBumped={badgeBumped}
+                disabled={ocupado || faseBotao === "pouring" || faseBotao === "done" || (!!foto && espera > 0)}
+                aria-describedby={espera > 0 ? "espera-registro" : undefined}
+                onClick={foto ? registrar : () => camera.current?.click()}
+                icone={ocupado ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
+                rotulo={
+                  estado === "processando"
+                    ? "Preparando foto…"
+                    : faseBotao === "pouring" || estado === "enviando"
+                      ? "Registrando…"
+                      : faseBotao === "done"
+                        ? "Copo registrado +1"
+                        : foto
+                          ? "Registrar copo"
+                          : "Tirar selfie"
+                }
+              />
+            </div>
           </div>
-        </section>
+        </>
       )}
-
-      <footer className="flex justify-between text-sm text-suave">
-        <Link href="/dashboard" className="underline">
-          Ver o dashboard
-        </Link>
-        <button onClick={trocarPessoa} className="underline">
-          Não sou {eu.participante.nome.split(" ")[0]}
-        </button>
-      </footer>
     </main>
   );
 }

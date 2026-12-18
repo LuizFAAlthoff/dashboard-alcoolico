@@ -1,5 +1,6 @@
 import { JANELA_RITMO_MIN } from "./config";
-import type { Ajustes, Copo, Participante } from "./types";
+import { contagensVazias } from "./reacoes";
+import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, TipoReacao } from "./types";
 
 const fotoUrl = (chave: string | null) => (chave ? `/api/fotos/${chave}` : null);
 const MIN = 60_000;
@@ -10,6 +11,14 @@ export const chaveArea = (area: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
+
+export const chaveNome = (nome: string) =>
+  nome
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 
 export type Dashboard = ReturnType<typeof calcularDashboard>;
 
@@ -169,4 +178,163 @@ export function calcularLinhaDoTempo(participantes: Participante[], copos: Copo[
     })
     .filter((p) => p.fotos.length > 0)
     .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+}
+
+export type ResumoReacoes = {
+  contagens: Record<TipoReacao, number>;
+  minhasReacoes: TipoReacao[];
+};
+
+export function resumirReacoes(reacoes: Reacao[], meuId: string | null = null): ResumoReacoes {
+  const contagens = contagensVazias();
+  const minhas = new Set<TipoReacao>();
+  for (const r of reacoes) {
+    if (r.emoji in contagens) {
+      contagens[r.emoji] += 1;
+      if (meuId && r.participanteId === meuId) minhas.add(r.emoji);
+    }
+  }
+  return { contagens, minhasReacoes: [...minhas] };
+}
+
+export type ComentarioFeed = {
+  id: string;
+  participanteId: string;
+  nome: string;
+  area: string;
+  avatar: string | null;
+  texto: string;
+  criadoEm: string;
+};
+
+export type ItemFeed =
+  | {
+      tipo: "copo";
+      id: string;
+      participanteId: string;
+      nome: string;
+      area: string;
+      avatar: string | null;
+      n: number;
+      foto: string | null;
+      legenda: string | null;
+      criadoEm: string;
+      contagens: Record<TipoReacao, number>;
+      minhasReacoes: TipoReacao[];
+      comentarios: ComentarioFeed[];
+    }
+  | {
+      tipo: "mensagem";
+      id: string;
+      participanteId: string;
+      nome: string;
+      area: string;
+      avatar: string | null;
+      texto: string;
+      criadoEm: string;
+      contagens: Record<TipoReacao, number>;
+      minhasReacoes: TipoReacao[];
+    };
+
+export type FeedDados = ReturnType<typeof calcularFeed>;
+
+export function calcularFeed(
+  participantes: Participante[],
+  copos: Copo[],
+  mensagens: MensagemFeed[],
+  reacoes: Reacao[],
+  meuId: string | null = null,
+  agora = Date.now(),
+) {
+  const pessoa = new Map(participantes.map((p) => [p.id, p]));
+  const porPessoa = new Map<string, Copo[]>();
+  const avatarPorPessoa = new Map<string, string | null>();
+  const ordem = new Map<string, number>();
+
+  for (const c of copos) {
+    const lista = porPessoa.get(c.participanteId) ?? [];
+    lista.push(c);
+    porPessoa.set(c.participanteId, lista);
+    ordem.set(c.id, lista.length);
+    if (c.foto) avatarPorPessoa.set(c.participanteId, fotoUrl(c.foto));
+  }
+
+  const reacoesPorAlvo = new Map<string, Reacao[]>();
+  for (const r of reacoes) {
+    const chave = `${r.alvoTipo}:${r.alvoId}`;
+    const lista = reacoesPorAlvo.get(chave) ?? [];
+    lista.push(r);
+    reacoesPorAlvo.set(chave, lista);
+  }
+  const resumo = (alvoTipo: AlvoReacao, alvoId: string) =>
+    resumirReacoes(reacoesPorAlvo.get(`${alvoTipo}:${alvoId}`) ?? [], meuId);
+
+  const comentariosPorCopo = new Map<string, ComentarioFeed[]>();
+  const mensagensLivres: MensagemFeed[] = [];
+  for (const m of mensagens) {
+    if (m.copoId) {
+      const autor = pessoa.get(m.participanteId);
+      const lista = comentariosPorCopo.get(m.copoId) ?? [];
+      lista.push({
+        id: m.id,
+        participanteId: m.participanteId,
+        nome: autor?.nome ?? "?",
+        area: autor?.area ?? "",
+        avatar: avatarPorPessoa.get(m.participanteId) ?? null,
+        texto: m.texto,
+        criadoEm: m.criadoEm,
+      });
+      comentariosPorCopo.set(m.copoId, lista);
+    } else {
+      mensagensLivres.push(m);
+    }
+  }
+
+  const itensCopos: ItemFeed[] = copos.map((c) => {
+    const autor = pessoa.get(c.participanteId);
+    const { contagens, minhasReacoes } = resumo("copo", c.id);
+    return {
+      tipo: "copo",
+      id: c.id,
+      participanteId: c.participanteId,
+      nome: autor?.nome ?? "?",
+      area: autor?.area ?? "",
+      avatar: avatarPorPessoa.get(c.participanteId) ?? null,
+      n: ordem.get(c.id) ?? 1,
+      foto: fotoUrl(c.foto),
+      legenda: c.legenda ?? null,
+      criadoEm: c.criadoEm,
+      contagens,
+      minhasReacoes,
+      comentarios: comentariosPorCopo.get(c.id) ?? [],
+    };
+  });
+
+  const itensMensagens: ItemFeed[] = mensagensLivres.map((m) => {
+    const autor = pessoa.get(m.participanteId);
+    const { contagens, minhasReacoes } = resumo("mensagem", m.id);
+    return {
+      tipo: "mensagem",
+      id: m.id,
+      participanteId: m.participanteId,
+      nome: autor?.nome ?? "?",
+      area: autor?.area ?? "",
+      avatar: avatarPorPessoa.get(m.participanteId) ?? null,
+      texto: m.texto,
+      criadoEm: m.criadoEm,
+      contagens,
+      minhasReacoes,
+    };
+  });
+
+  const itens = [...itensCopos, ...itensMensagens]
+    .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm))
+    .slice(0, 60);
+
+  return {
+    agora: new Date(agora).toISOString(),
+    totalFotos: copos.filter((c) => !!c.foto).length,
+    totalMensagens: mensagensLivres.length,
+    itens,
+  };
 }
