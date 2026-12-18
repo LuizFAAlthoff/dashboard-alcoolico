@@ -76,7 +76,7 @@ Selecione **Ativar notificações** e aceite a permissão do navegador. Os aviso
 
 ### Depois da festa
 
-Em **Administração → Encerramento da festa**, use **Encerrar festa** para fechar cadastros, copos e interações do feed. A ação libera **Ver retrospectiva** no painel e envia o link aos aparelhos inscritos para receber avisos. Use **Abrir retrospectiva** para exibir no telão e **Enviar aviso da retrospectiva** para tentar novamente se necessário. A retrospectiva reúne as selfies visíveis, da primeira à última, e fecha com o pódio e os créditos.
+Em **Administração → Encerramento da festa**, use **Ver prévia** para conferir a apresentação com os dados e as fotos visíveis naquele momento. Use **Encerrar festa** para fechar cadastros, copos e interações do feed. A ação libera **Ver retrospectiva** no painel e envia o link aos aparelhos inscritos para receber avisos. Use **Abrir retrospectiva** para exibir no telão e **Enviar aviso da retrospectiva** para tentar novamente se necessário. A retrospectiva reúne as selfies visíveis, da primeira à última, e fecha com o pódio e os créditos.
 
 O cadastro informa que o nome e as selfies aparecem no telão e na linha do tempo e que os dados serão apagados alguns dias depois. A organização faz a remoção em `/admin`, pela opção **Apagar todos os dados**, confirmada com `APAGAR TUDO`. A ação remove participantes, copos, fotos de perfil e selfies do armazenamento ativo. As imagens são servidas pela própria aplicação em `/api/fotos/...`.
 

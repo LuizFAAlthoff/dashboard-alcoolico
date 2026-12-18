@@ -335,8 +335,11 @@ export default function Admin() {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">Finalize os registros e libere a apresentação com as selfies da festa.</p>
-              <Button type="button" size="touch" variant="outline" disabled={ocupado}
-                onClick={(e) => abrirExclusao({ tipo: "encerrar" }, e.currentTarget)}>Encerrar festa</Button>
+              <div className="flex flex-wrap gap-2">
+                <Link href="/admin/retrospectiva" className={buttonVariants({ size: "touch" })}>Ver prévia</Link>
+                <Button type="button" size="touch" variant="outline" disabled={ocupado}
+                  onClick={(e) => abrirExclusao({ tipo: "encerrar" }, e.currentTarget)}>Encerrar festa</Button>
+              </div>
             </>
           )}
         </CardContent>

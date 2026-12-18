@@ -7,9 +7,9 @@ export function montarRetrospectiva(
   participantes: Participante[],
   copos: Copo[],
   ajustes: Ajustes,
-  encerradaEm: string,
+  encerradaEm: string | null,
 ) {
-  const painel = calcularDashboard(participantes, copos, ajustes, Date.parse(encerradaEm));
+  const painel = calcularDashboard(participantes, copos, ajustes, encerradaEm ? Date.parse(encerradaEm) : Date.now());
   const fotos = calcularLinhaDoTempo(participantes, copos).flatMap(({ nome, area, fotos }) =>
     fotos.map((foto) => ({ ...foto, nome, area })),
   ).sort((a, b) => a.criadoEm.localeCompare(b.criadoEm) || a.id.localeCompare(b.id));
