@@ -3,18 +3,86 @@
 import { useSyncExternalStore } from "react";
 
 const CHAVE = "dashboard-alcoolico:token";
+const COOKIE = "chopp_bi_token";
+const EVENTO_TOKEN = "chopp-bi:token";
+const DIAS_30 = 60 * 60 * 24 * 30;
 
-export const lerToken = () => (typeof window === "undefined" ? null : localStorage.getItem(CHAVE));
-export const salvarToken = (t: string) => localStorage.setItem(CHAVE, t);
-export const esquecerToken = () => localStorage.removeItem(CHAVE);
+function lerCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const partes = document.cookie ? document.cookie.split("; ") : [];
+  for (const parte of partes) {
+    const eq = parte.indexOf("=");
+    if (eq > 0 && parte.slice(0, eq) === COOKIE) {
+      try {
+        const valor = decodeURIComponent(parte.slice(eq + 1));
+        return valor || null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function gravarCookie(valor: string, maxAgeSeg: number) {
+  if (typeof document === "undefined") return;
+  const seguro = typeof window !== "undefined" && window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${COOKIE}=${encodeURIComponent(valor)}; Path=/; SameSite=Lax; Max-Age=${maxAgeSeg}${seguro}`;
+}
+
+export const lerToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem(CHAVE);
+  } catch {
+    token = null;
+  }
+  if (token) return token;
+
+  const doCookie = lerCookie();
+  if (doCookie) {
+    try {
+      localStorage.setItem(CHAVE, doCookie);
+    } catch {
+      // Safari privado ou WebView com localStorage restrito: cookie segue ativo.
+    }
+    return doCookie;
+  }
+  return null;
+};
+
+export const salvarToken = (t: string) => {
+  try {
+    localStorage.setItem(CHAVE, t);
+  } catch {
+    // Segue usando cookie como persistência principal se localStorage falhar.
+  }
+  gravarCookie(t, DIAS_30);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_TOKEN));
+};
+
+export const esquecerToken = () => {
+  try {
+    localStorage.removeItem(CHAVE);
+  } catch {
+    // Ignora falha de acesso ao storage.
+  }
+  gravarCookie("", 0);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_TOKEN));
+};
 
 const assinarStorage = (avisar: () => void) => {
   window.addEventListener("storage", avisar);
-  return () => window.removeEventListener("storage", avisar);
+  window.addEventListener(EVENTO_TOKEN, avisar);
+  return () => {
+    window.removeEventListener("storage", avisar);
+    window.removeEventListener(EVENTO_TOKEN, avisar);
+  };
 };
 
 /**
- * Token do participante salvo neste aparelho.
+ * Token do participante salvo neste aparelho (localStorage + cookie).
  * `undefined` enquanto ainda não dá para saber (renderização no servidor), `null` se não houver cadastro.
  */
 export function useToken(): string | null | undefined {
@@ -22,8 +90,10 @@ export function useToken(): string | null | undefined {
 }
 
 /** Reduz a foto no próprio celular antes de enviar (lado maior = `max` px, JPEG). */
-export async function comprimirFoto(arquivo: File, max = 900, qualidade = 0.8): Promise<Blob> {
-  const bitmap = await createImageBitmap(arquivo, { imageOrientation: "from-image" }).catch(() => null);
+export async function comprimirFoto(arquivo: File, max = 900, qualidade = 0.8) {
+  const bitmap = typeof createImageBitmap === "function"
+    ? await createImageBitmap(arquivo, { imageOrientation: "from-image" }).catch(() => null)
+    : null;
   const fonte: CanvasImageSource & { width: number; height: number } =
     bitmap ?? (await carregarImagem(arquivo));
   const escala = Math.min(1, max / Math.max(fonte.width, fonte.height));
@@ -34,17 +104,31 @@ export async function comprimirFoto(arquivo: File, max = 900, qualidade = 0.8): 
   canvas.height = h;
   canvas.getContext("2d")!.drawImage(fonte, 0, 0, w, h);
   bitmap?.close();
-  return new Promise((ok, erro) =>
-    canvas.toBlob((b) => (b ? ok(b) : erro(new Error("Falha ao processar a foto"))), "image/jpeg", qualidade),
-  );
+  try {
+    const blob = await new Promise<Blob>((ok, erro) =>
+      canvas.toBlob((b) => (b ? ok(b) : erro(new Error("Falha ao processar a foto"))), "image/jpeg", qualidade),
+    );
+    return { blob, largura: w, altura: h };
+  } finally {
+    // Libera memória de GPU no iOS Safari após fotos de alta resolução.
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 function carregarImagem(arquivo: File): Promise<HTMLImageElement> {
   return new Promise((ok, erro) => {
     const img = new Image();
-    img.onload = () => ok(img);
-    img.onerror = () => erro(new Error("Não consegui abrir a foto"));
-    img.src = URL.createObjectURL(arquivo);
+    const url = URL.createObjectURL(arquivo);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      ok(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      erro(new Error("Não consegui abrir a foto"));
+    };
+    img.src = url;
   });
 }
 

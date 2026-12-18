@@ -1,124 +1,321 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { lerResposta, salvarToken, useToken } from "@/lib/cliente";
+import { ArrowRight, Check, CircleAlert } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { LogoChoppBi } from "@/components/IconesChopp";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { esquecerToken, lerResposta, num, salvarToken, useToken } from "@/lib/cliente";
+import { cn } from "@/lib/utils";
 
-export default function Cadastro() {
+const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+function destinoSeguro(bruto: string | null) {
+  if (bruto && bruto.startsWith("/") && !bruto.startsWith("//")) return bruto;
+  return "/dashboard";
+}
+
+function CadastroConteudo() {
   const router = useRouter();
+  const parametros = useSearchParams();
+  const destino = destinoSeguro(parametros.get("destino"));
+  const cadastroInvalido = parametros.get("cadastro") === "invalido";
+
+  const token = useToken();
+  const [verificado, setVerificado] = useState(false);
   const [nome, setNome] = useState("");
   const [area, setArea] = useState("");
   const [areas, setAreas] = useState<string[]>([]);
   const [aceito, setAceito] = useState(false);
   const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  const token = useToken();
-
-  // Quem já se cadastrou neste celular (cadastro salvo no localStorage) vai direto para o dashboard.
-  useEffect(() => {
-    if (token) router.replace("/dashboard");
-  }, [token, router]);
+  const [erro, setErro] = useState("");
+  const [validar, setValidar] = useState(false);
+  const [conflito, setConflito] = useState<{ nome: string; area: string; copos: number } | null>(null);
+  const envio = useRef(false);
 
   useEffect(() => {
-    fetch("/api/areas")
-      .then((r) => r.json())
+    if (!token) return;
+    const controle = new AbortController();
+
+    fetch("/api/eu", { headers: { "x-token": token }, signal: controle.signal })
+      .then((resposta) => {
+        if (resposta.ok) {
+          router.replace(destino);
+        } else if (resposta.status === 404) {
+          esquecerToken();
+          router.replace("/?cadastro=invalido");
+          setVerificado(true);
+        } else {
+          throw new Error();
+        }
+      })
+      .catch(() => {
+        if (!controle.signal.aborted) router.replace(destino);
+      });
+
+    return () => controle.abort();
+  }, [destino, router, token]);
+
+  useEffect(() => {
+    const controle = new AbortController();
+    fetch("/api/areas", { signal: controle.signal })
+      .then(lerResposta<string[]>)
       .then(setAreas)
       .catch(() => {});
+    return () => controle.abort();
   }, []);
 
-  async function enviar(e: React.FormEvent) {
-    e.preventDefault();
-    setErro(null);
+  const areaDigitada = area.trim();
+  const busca = normalizar(areaDigitada);
+  const sugestoes = areas.filter((opcao) => normalizar(opcao).includes(busca));
+  const novaArea = areaDigitada.length >= 2 && !sugestoes.some((opcao) => normalizar(opcao) === busca);
+  if (novaArea) sugestoes.push(areaDigitada);
+
+  const erroNome = validar && nome.trim().length < 2;
+  const erroArea = validar && areaDigitada.length < 2;
+
+  async function enviarCadastro(continuar = false) {
+    if (!aceito || envio.current) return;
+    setValidar(true);
+    setErro("");
+
+    if (nome.trim().length < 2 || areaDigitada.length < 2) {
+      document.getElementById(nome.trim().length < 2 ? "nome" : "area")?.focus();
+      return;
+    }
+
+    envio.current = true;
     setEnviando(true);
     try {
-      const r = await fetch("/api/participantes", {
+      const resposta = await fetch("/api/participantes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome, area }),
+        body: JSON.stringify({ nome: nome.trim(), area: areaDigitada, continuar }),
       });
-      const dados = await lerResposta<{ token: string }>(r);
+
+      if (resposta.status === 409) {
+        const dadosConflito = (await resposta.json().catch(() => null)) as {
+          conflito?: boolean;
+          participante?: { nome: string; area: string; copos: number };
+        } | null;
+        if (dadosConflito?.conflito && dadosConflito.participante) {
+          setConflito(dadosConflito.participante);
+          envio.current = false;
+          setEnviando(false);
+          return;
+        }
+      }
+
+      const dados = await lerResposta<{ token: string }>(resposta);
       salvarToken(dados.token);
-      router.replace("/dashboard");
-    } catch (e) {
-      setErro((e as Error).message);
+      router.replace(destino);
+    } catch (falha) {
+      setErro(falha instanceof TypeError ? "Confira sua conexão e tente entrar novamente." : (falha as Error).message);
+      envio.current = false;
       setEnviando(false);
     }
   }
 
-  if (token !== null) {
-    return <main className="flex flex-1 items-center justify-center text-suave">Carregando...</main>;
+  function enviar(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setConflito(null);
+    void enviarCadastro(false);
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-8 px-6 py-10">
-      <header className="space-y-3 text-center">
-        <div className="text-6xl">🍺</div>
-        <h1 className="text-3xl font-bold tracking-tight">Dashboard Alcoólico</h1>
-        <p className="text-suave">
-          Entre para a base de dados mais importante do ano. Cada copo vira um registro, cada registro vira
-          KPI.
-        </p>
+    <main className="mx-auto flex w-full max-w-[512px] flex-1 flex-col px-4 pt-6 pb-8 sm:pt-12">
+      <header className="flex items-center gap-3 border-b border-border pb-5">
+        <LogoChoppBi className="size-11 shrink-0" />
+        <div className="min-w-0">
+          <span className="block text-base font-bold tracking-tight">CHOPP BI</span>
+          <span className="block text-xs text-muted-foreground">Business Intelligence aplicado à confraternização</span>
+        </div>
       </header>
 
-      <form onSubmit={enviar} className="space-y-5">
-        <label className="block space-y-2">
-          <span className="text-sm font-medium">Seu nome</span>
-          <input
-            value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            autoComplete="given-name"
-            maxLength={40}
-            required
-            placeholder="Como o pessoal te chama"
-            className="w-full rounded-xl border border-borda bg-painel px-4 py-3 text-lg outline-none focus:border-cerveja"
-          />
-        </label>
+      <div className="mt-7 space-y-2">
+        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Cadastro na festa</h1>
+        <p className="text-muted-foreground">Entre uma vez só — seu acesso fica salvo no celular.</p>
+      </div>
 
-        <label className="block space-y-2">
-          <span className="text-sm font-medium">Área / time</span>
-          <input
-            value={area}
-            onChange={(e) => setArea(e.target.value)}
-            list="areas"
-            maxLength={40}
-            required
-            placeholder="Ex.: Engenharia de Dados"
-            className="w-full rounded-xl border border-borda bg-painel px-4 py-3 text-lg outline-none focus:border-cerveja"
-          />
-          <datalist id="areas">
-            {areas.map((a) => (
-              <option key={a} value={a} />
-            ))}
-          </datalist>
-          {areas.length > 0 && (
-            <span className="block text-xs text-suave">Se sua área já aparecer na lista, escolha ela.</span>
+      {token === undefined || (token && !verificado) ? (
+        <div role="status" className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner aria-hidden="true" /> Verificando cadastro…
+        </div>
+      ) : (
+        <form onSubmit={enviar} noValidate className="mt-6 space-y-6" aria-busy={enviando}>
+          {cadastroInvalido && (
+            <Alert className="rounded-lg p-3">
+              <CircleAlert />
+              <AlertDescription>Cadastre-se novamente para registrar copos neste dispositivo.</AlertDescription>
+            </Alert>
           )}
-        </label>
 
-        <label className="flex items-start gap-3 rounded-xl border border-borda bg-painel p-4 text-sm text-suave">
-          <input
-            type="checkbox"
-            checked={aceito}
-            onChange={(e) => setAceito(e.target.checked)}
-            className="mt-0.5 size-5 accent-cerveja"
-          />
-          <span>
-            Entendo que meu nome e as selfies que eu tirar vão aparecer no telão e na linha do tempo da festa, e
-            que tudo será apagado alguns dias depois.
-          </span>
-        </label>
+          <div className="space-y-4">
+            <Field data-invalid={erroNome} className="gap-2">
+              <FieldLabel htmlFor="nome">Seu nome</FieldLabel>
+              <Input
+                id="nome"
+                value={nome}
+                onChange={(evento) => {
+                  setNome(evento.target.value);
+                  setConflito(null);
+                }}
+                autoComplete="given-name"
+                maxLength={40}
+                required
+                aria-invalid={erroNome || undefined}
+                aria-describedby={erroNome ? "nome-erro" : undefined}
+                placeholder="Como o pessoal te chama"
+                className="h-12 bg-card px-3 text-base md:text-base"
+              />
+              {erroNome && <FieldError id="nome-erro" className="text-error">Informe pelo menos 2 caracteres.</FieldError>}
+            </Field>
 
-        {erro && <p className="rounded-lg bg-red-500/15 px-4 py-3 text-sm text-red-300">{erro}</p>}
+            <Field data-invalid={erroArea} className="gap-2">
+              <FieldLabel htmlFor="area">Área ou time</FieldLabel>
+              {areas.length > 0 && (
+                <div role="group" aria-label="Áreas já cadastradas" className="flex flex-wrap gap-1.5 pb-1">
+                  {areas.slice(0, 8).map((opcao) => {
+                    const selecionada = normalizar(areaDigitada) === normalizar(opcao);
+                    return (
+                      <button
+                        key={opcao}
+                        type="button"
+                        aria-pressed={selecionada}
+                        onClick={() => {
+                          setArea(opcao);
+                          setConflito(null);
+                        }}
+                        className={cn(
+                          "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          selecionada
+                            ? "border-transparent bg-[#eef1f7] text-[#0b0d12] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                            : "border-white/[0.10] bg-white/[0.04] text-muted-foreground hover:border-white/[0.22] hover:bg-white/[0.08] hover:text-foreground",
+                        )}
+                      >
+                        {selecionada && (
+                          <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+                        )}
+                        {opcao}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <Combobox<string>
+                items={sugestoes}
+                filter={null}
+                inputValue={area}
+                onInputValueChange={(val) => {
+                  setArea(val);
+                  setConflito(null);
+                }}
+                onValueChange={(selecao) => {
+                  if (selecao) {
+                    setArea(selecao);
+                    setConflito(null);
+                  }
+                }}
+              >
+                <ComboboxInput
+                  id="area"
+                  placeholder="Ou digite sua área/time"
+                  showTrigger={false}
+                  maxLength={40}
+                  aria-required="true"
+                  aria-invalid={erroArea || undefined}
+                  aria-describedby={erroArea ? "area-erro" : "area-ajuda"}
+                  className="h-12 w-full bg-card [&_input]:px-3 [&_input]:text-base"
+                />
+                <ComboboxContent className="min-w-(--anchor-width) duration-150 ease-out motion-reduce:animate-none">
+                  <ComboboxList>
+                    {(opcao: string) => (
+                      <ComboboxItem key={opcao} value={opcao} className="min-h-11 whitespace-normal wrap-anywhere">
+                        {novaArea && opcao === areaDigitada ? `Usar “${opcao}”` : opcao}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              </Combobox>
+              {erroArea ? (
+                <FieldError id="area-erro" className="text-error">Informe pelo menos 2 caracteres.</FieldError>
+              ) : (
+                <FieldDescription id="area-ajuda">Toque em uma área acima ou digite outra nova.</FieldDescription>
+              )}
+            </Field>
+          </div>
 
-        <button
-          disabled={!aceito || enviando}
-          className="w-full rounded-xl bg-cerveja py-4 text-lg font-semibold text-black transition disabled:opacity-40"
-        >
-          {enviando ? "Entrando..." : "Entrar na dinâmica"}
-        </button>
-      </form>
+          <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4 focus-within:border-ring">
+            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-describedby="foto-aviso" />
+            <span className="space-y-1">
+              <span className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
+              <span id="foto-aviso" className="block text-sm leading-5 text-muted-foreground">
+                Seu nome e suas selfies aparecem no painel, no feed e na evolução. Os dados serão apagados após a festa.
+              </span>
+            </span>
+          </label>
 
-      <p className="text-center text-xs text-suave">Beba com moderação. Se for dirigir, chame um carro. 🚕</p>
+          {conflito && (
+            <Alert className="rounded-xl border-primary/50 bg-card p-4" role="region" aria-label="Confirmar conta existente">
+              <CircleAlert className="text-primary" aria-hidden="true" />
+              <AlertTitle>Cadastro já encontrado</AlertTitle>
+              <AlertDescription className="space-y-3">
+                <p>
+                  Já existe <strong>{conflito.nome}</strong> em <strong>{conflito.area}</strong> ({num(conflito.copos)}{" "}
+                  {conflito.copos === 1 ? "copo" : "copos"}). É você?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="touch"
+                    disabled={enviando}
+                    onClick={() => void enviarCadastro(true)}
+                  >
+                    {enviando ? <Spinner aria-hidden="true" /> : null}
+                    Sim, continuar minha conta
+                  </Button>
+                  <Button
+                    type="button"
+                    size="touch"
+                    variant="outline"
+                    disabled={enviando}
+                    onClick={() => {
+                      setConflito(null);
+                      document.getElementById("nome")?.focus();
+                    }}
+                  >
+                    Usar outro nome
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
+
+          <Button type="submit" size="action" disabled={!aceito || enviando} className="w-full">
+            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>Entrar na dinâmica <ArrowRight className="size-5" aria-hidden="true" /></>}
+          </Button>
+        </form>
+      )}
+
+      <p className="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
+        Beba com moderação. Se for dirigir, chame um carro.
+      </p>
     </main>
+  );
+}
+
+export default function Cadastro() {
+  return (
+    <Suspense>
+      <CadastroConteudo />
+    </Suspense>
   );
 }

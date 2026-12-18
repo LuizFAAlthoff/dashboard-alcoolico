@@ -1,0 +1,29 @@
+import { comErros } from "@/lib/api";
+import { db } from "@/lib/db";
+import { ehTipoReacao } from "@/lib/reacoes";
+import { resumirReacoes } from "@/lib/stats";
+
+async function _POST(req: Request) {
+  const token = req.headers.get("x-token") ?? "";
+  const eu = token ? await db.participantePorToken(token) : null;
+  if (!eu) return Response.json({ erro: "Cadastre-se primeiro para reagir no feed." }, { status: 401 });
+
+  const corpo = await req.json().catch(() => null);
+  const alvoTipo = corpo?.alvoTipo;
+  const alvoId = typeof corpo?.alvoId === "string" ? corpo.alvoId.trim() : "";
+  const emoji = typeof corpo?.emoji === "string" ? corpo.emoji : "";
+
+  if ((alvoTipo !== "copo" && alvoTipo !== "mensagem") || !alvoId || !ehTipoReacao(emoji)) {
+    return Response.json({ erro: "Reação inválida." }, { status: 400 });
+  }
+
+  if (!(await db.existeAlvo(alvoTipo, alvoId))) {
+    return Response.json({ erro: "Publicação não encontrada." }, { status: 404 });
+  }
+
+  const { ativo } = await db.alternarReacao(alvoTipo, alvoId, eu.id, emoji);
+  const reacoes = await db.reacoesDoAlvo(alvoTipo, alvoId);
+  return Response.json({ ativo, ...resumirReacoes(reacoes, eu.id) });
+}
+
+export const POST = comErros(_POST);
