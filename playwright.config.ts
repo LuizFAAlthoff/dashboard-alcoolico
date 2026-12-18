@@ -6,6 +6,8 @@ import { generateVAPIDKeys } from "web-push";
 
 const baseURL = "http://127.0.0.1:3199";
 const vapid = generateVAPIDKeys();
+const dirDados = process.env.CHOPP_E2E_DATA_DIR ?? path.join(tmpdir(), `chopp-bi-e2e-${randomUUID()}`);
+process.env.CHOPP_E2E_DATA_DIR = dirDados;
 
 export default defineConfig({
   testDir: "./tests",
@@ -20,13 +22,14 @@ export default defineConfig({
     command: "npm run start -- --hostname 127.0.0.1 --port 3199",
     url: baseURL + "/api/saude",
     env: {
-      CHOPP_DATA_DIR: path.join(tmpdir(), `chopp-bi-e2e-${randomUUID()}`),
+      CHOPP_DATA_DIR: dirDados,
       DATABASE_URL: "",
       POSTGRES_URL: "",
       BLOB_READ_WRITE_TOKEN: "",
       BLOB_STORE_ID: "",
       VERCEL: "",
       ADMIN_KEY: "admin-e2e",
+      ADMIN_PARTICIPANT_IDS: "246c9347-68f1-4722-b28b-fb1f77eb2911,d99d492a-c297-4ccb-935d-293d884e9abc",
       EVENT_INVITE_KEY: "convite-e2e",
       VAPID_PUBLIC_KEY: vapid.publicKey,
       VAPID_PRIVATE_KEY: vapid.privateKey,

@@ -9,7 +9,8 @@ import { IconeReacao } from "@/components/IconesReacoes";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AvatarPessoa } from "@/components/AvatarPessoa";
+import { miniaturaFoto } from "@/lib/miniaturas";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -241,6 +242,7 @@ export default function FeedPage() {
     }
   }
 
+  const primeiraFoto = dados?.itens.find((item) => item.tipo === "copo" && item.foto)?.id;
   return (
     <main className="mx-auto w-full max-w-[820px] space-y-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
@@ -349,6 +351,7 @@ export default function FeedPage() {
               <li key={`${item.tipo}-${item.id}`}>
                 <CardItemFeed
                   item={item}
+                  fotoPrioritaria={item.tipo === "copo" && item.id === primeiraFoto}
                   podeInteragir={Boolean(token)}
                   popId={popId}
                   aoReagir={alternarReacao}
@@ -415,12 +418,14 @@ export default function FeedPage() {
 
 function CardItemFeed({
   item,
+  fotoPrioritaria,
   podeInteragir,
   popId,
   aoReagir,
   aoComentar,
 }: {
   item: ItemFeed;
+  fotoPrioritaria: boolean;
   podeInteragir: boolean;
   popId: string | null;
   aoReagir: (alvoTipo: AlvoReacao, alvoId: string, emoji: TipoReacao) => Promise<void>;
@@ -462,17 +467,7 @@ function CardItemFeed({
     >
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar aria-hidden="true" className="size-9 shrink-0">
-            {item.avatar && <AvatarImage src={item.avatar} alt="" loading="lazy" />}
-            <AvatarFallback className="bg-secondary text-xs font-semibold text-foreground">
-              {item.nome
-                .trim()
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((p) => p[0]?.toUpperCase())
-                .join("") || "?"}
-            </AvatarFallback>
-          </Avatar>
+          <AvatarPessoa foto={item.avatar} nome={item.nome} className="size-9" classNameIniciais="bg-secondary text-xs font-semibold text-foreground" />
           <div className="min-w-0">
             <p className="wrap-anywhere text-sm font-semibold leading-tight">{item.nome}</p>
             <p className="wrap-anywhere text-xs text-muted-foreground">{item.area}</p>
@@ -508,9 +503,11 @@ function CardItemFeed({
                     <AspectRatio ratio={3 / 4} className="overflow-hidden rounded-xl border border-border bg-background">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={item.foto}
+                        src={miniaturaFoto(item.foto, "feed")}
                         alt={item.legenda ? `${item.nome}: ${item.legenda}` : `Selfie de ${item.nome}, copo ${item.n}`}
-                        loading="lazy"
+                        loading={fotoPrioritaria ? "eager" : "lazy"}
+                        fetchPriority={fotoPrioritaria ? "high" : undefined}
+                        decoding="async"
                         className="absolute inset-0 size-full object-cover"
                       />
                     </AspectRatio>

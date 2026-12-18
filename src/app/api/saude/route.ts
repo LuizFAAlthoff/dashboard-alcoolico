@@ -1,7 +1,9 @@
 import { adminKey } from "@/lib/config";
+import { adminPorPerfilConfigurado } from "@/lib/acesso-admin";
 import { bancoConfigurado, db, usandoPostgres } from "@/lib/db";
 import { fotosConfiguradas, usandoBlob } from "@/lib/fotos";
 import { mensagemDeErro } from "@/lib/api";
+import { configuracaoPush } from "@/lib/notificacoes";
 
 /** Diagnóstico rápido do deploy (não expõe segredos). Abra /api/saude no navegador. */
 export async function GET() {
@@ -21,7 +23,8 @@ export async function GET() {
       erroBanco,
       fotos: usandoBlob ? "vercel blob" : "arquivo local",
       fotosConfiguradas,
-      adminAtivo: !!adminKey(),
+      adminAtivo: !!adminKey() || adminPorPerfilConfigurado(),
+      notificacoesConfiguradas: Boolean(configuracaoPush()),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

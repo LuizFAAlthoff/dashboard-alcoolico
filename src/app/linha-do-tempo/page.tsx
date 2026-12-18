@@ -1,5 +1,7 @@
 "use client";
 
+import { miniaturaFoto } from "@/lib/miniaturas";
+
 import { ChevronLeft, ChevronRight, CircleAlert, ImageIcon, Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
@@ -99,7 +101,7 @@ function FotosParticipante({ pessoa, apresentar }: { pessoa: LinhaDoTempo[number
                     <DialogTrigger aria-label={`Ampliar selfie de ${pessoa.nome}, copo ${foto.n}`} className="block w-full rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                       <AspectRatio ratio={3 / 4} className="overflow-hidden rounded-md bg-background">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={foto.foto} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
+                        <img src={miniaturaFoto(foto.foto, "feed")} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
                       </AspectRatio>
                     </DialogTrigger>
                     <DialogContent closeLabel="Fechar selfie" className="gap-2 pt-12 data-open:duration-180 data-closed:duration-120 motion-reduce:animate-none sm:max-w-lg">

@@ -4,6 +4,7 @@ import { Bell, BellOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { lerResposta } from "@/lib/cliente";
+import { estaNoApp, iOS } from "@/lib/instalacao-app";
 
 const rota = "/api/notificacoes";
 const worker = "/notificacoes.js";
@@ -18,23 +19,14 @@ async function chamar(token: string, method: "POST" | "DELETE", dados: object, s
   return lerResposta<{ ativa: boolean }>(resposta);
 }
 
-export async function desligarNotificacoes(token: string, registroPronto?: ServiceWorkerRegistration) {
-  if (!("serviceWorker" in navigator)) return;
-  const registro = registroPronto ?? await navigator.serviceWorker.getRegistration();
-  const inscricao = await registro?.pushManager?.getSubscription();
+async function desligarNotificacoes(token: string, registro: ServiceWorkerRegistration) {
+  const inscricao = await registro.pushManager.getSubscription();
   if (!inscricao) return;
   try {
     await chamar(token, "DELETE", { endpoint: inscricao.endpoint }, AbortSignal.timeout(5000));
   } finally {
     await inscricao.unsubscribe();
   }
-}
-
-function appAppleNaoInstalado() {
-  const appleMovel = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
-  return appleMovel && !window.matchMedia("(display-mode: standalone)").matches &&
-    !(navigator as Navigator & { standalone?: boolean }).standalone;
 }
 
 type Preferencia =
@@ -53,7 +45,7 @@ export function PreferenciaNotificacoes({ token }: { token: string }) {
       if (!controle.signal.aborted) setPreferencia(valor);
     }
     async function carregar() {
-      if (appAppleNaoInstalado()) {
+      if (iOS() && !estaNoApp()) {
         return atualizar({ estado: "indisponivel", descricao: "No iPhone ou iPad, adicione o CHOPP BI à Tela de Início e abra pelo ícone para ativar os avisos." });
       }
       if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window)) {
@@ -104,6 +96,9 @@ export function PreferenciaNotificacoes({ token }: { token: string }) {
   return (
     <section className="space-y-2 border-t border-border pt-3" aria-label="Notificações do navegador">
       <p className="text-sm font-semibold">Notificações do navegador</p>
+      {preferencia.estado === "carregando" && (
+        <p role="status" className="text-sm text-muted-foreground">Verificando se os avisos estão disponíveis…</p>
+      )}
       {preferencia.estado === "pronto" && (
         <>
           <p className="text-sm text-muted-foreground">Receba avisos sobre recados, fotos e mudanças na liderança geral.</p>

@@ -1,11 +1,11 @@
-import { codigoRecuperacao } from "@/lib/acesso-evento";
+import { perfilEhAdmin } from "@/lib/acesso-admin";
 import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
 import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
 import { calcularDashboard, chaveArea, selfiePublica } from "@/lib/stats";
 import type { Participante } from "@/lib/types";
 
-async function responderPerfil(eu: Participante, codigo?: string) {
+async function responderPerfil(eu: Participante) {
   const [{ participantes, copos }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
   const painel = calcularDashboard(participantes, copos, ajustes);
   const idx = painel.ranking.findIndex((r) => r.id === eu.id);
@@ -21,9 +21,9 @@ async function responderPerfil(eu: Participante, codigo?: string) {
   return Response.json(
     {
       participante: { ...eu, fotoPerfil: fotoUrl(eu.fotoPerfil ?? null) },
+      administrador: perfilEhAdmin(eu.id),
       copos: meus.length,
       copoMl: ajustes.copoMl,
-      ...(codigo && { codigo }),
       litros: minhaLinha?.litros ?? 0,
       posicao,
       posicaoArea,
@@ -39,8 +39,11 @@ async function _GET(req: Request) {
   const token = req.headers.get("x-token") ?? "";
   const eu = token ? await db.participantePorToken(token) : null;
   if (!eu) return Response.json({ erro: "Participante não encontrado." }, { status: 404 });
-  const codigo = new URL(req.url).searchParams.get("recuperacao") === "1" ? codigoRecuperacao(token) : undefined;
-  return responderPerfil(eu, codigo);
+  const parametros = new URL(req.url).searchParams;
+  if (parametros.get("somenteId") === "1") {
+    return Response.json({ id: eu.id }, { headers: { "Cache-Control": "no-store" } });
+  }
+  return responderPerfil(eu);
 }
 
 async function descartarFoto(chave: string) {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { gravarSessaoAdmin, senhaAdminValida, temSessaoAdmin } from "@/lib/acesso-admin";
+import { adminPorPerfilConfigurado, gravarSessaoAdmin, senhaAdminValida, temAcessoAdmin, tokenDoPerfil, tokenEhDeAdmin } from "@/lib/acesso-admin";
 import { caminhoCompartilhamento, caminhoConvite, chaveEvento } from "@/lib/acesso-evento";
 import { comErros } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
@@ -38,12 +38,21 @@ async function _POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return Response.json({ erro: "Ação desconhecida." }, { status: 400 });
   if (body.acao === "sair") return gravarSessaoAdmin(NextResponse.json({ ok: true }), req);
-  if (!chave) return Response.json({ erro: "A organização precisa configurar a senha de administração." }, { status: 503 });
+  if (body.acao === "entrarPerfil") {
+    const token = tokenDoPerfil(req);
+    if (!token) return Response.json({ erro: "Entre na festa para acessar a administração." }, { status: 401 });
+    if (!await tokenEhDeAdmin(token)) return Response.json({ erro: "Seu perfil não tem acesso à administração." }, { status: 403 });
+    return gravarSessaoAdmin(NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } }), req, token, "perfil");
+  }
   if (body.acao === "entrar") {
+    if (!chave) return Response.json({ erro: "Use o botão Administração em Meu perfil." }, { status: 503 });
     if (!senhaAdminValida(chave, body.senha)) return Response.json({ erro: "Senha incorreta." }, { status: 401 });
     return gravarSessaoAdmin(await listar(), req, chave);
   }
-  if (!temSessaoAdmin(req, chave) && !senhaAdminValida(chave, req.headers.get("x-admin-key"))) {
+  if (!(chave && senhaAdminValida(chave, req.headers.get("x-admin-key"))) && !await temAcessoAdmin(req)) {
+    if (!chave && !adminPorPerfilConfigurado()) {
+      return Response.json({ erro: "A organização precisa configurar o acesso à administração." }, { status: 503 });
+    }
     return Response.json({ erro: "Entre na administração para continuar." }, { status: 401 });
   }
   switch (body.acao) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Check, CircleAlert, Share2, UserRoundX } from "lucide-react";
+import { Camera, Check, CircleAlert, Share2, Shield } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -9,21 +9,12 @@ import { Creditos } from "@/components/Creditos";
 import { EditarPerfil } from "@/components/EditarPerfil";
 import { LogoChoppBi } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
-import { desligarNotificacoes, PreferenciaNotificacoes } from "@/components/PreferenciaNotificacoes";
+import { PreferenciaNotificacoes } from "@/components/PreferenciaNotificacoes";
+import { InstalarChopp } from "@/components/AcessoNoCelular";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AvatarPessoa } from "@/components/AvatarPessoa";
+import { miniaturaFoto } from "@/lib/miniaturas";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
@@ -35,6 +26,7 @@ import { cn } from "@/lib/utils";
 
 type Eu = {
   participante: Participante;
+  administrador: boolean;
   copos: number;
   litros: number;
   posicao: number | null;
@@ -51,9 +43,8 @@ export default function PerfilPage() {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [copiado, setCopiado] = useState(false);
-  const [codigo, setCodigo] = useState("");
-  const [situacaoCodigo, setSituacaoCodigo] = useState("");
   const [perfilSalvo, setPerfilSalvo] = useState(false);
+  const [abrindoAdmin, setAbrindoAdmin] = useState(false);
 
   const carregar = useCallback(async (signal?: AbortSignal) => {
     const t = lerToken();
@@ -119,37 +110,6 @@ export default function PerfilPage() {
     }
   }
 
-  async function mostrarCodigo() {
-    const t = lerToken();
-    if (!t) return;
-    try {
-      const resposta = await fetch("/api/eu?recuperacao=1", { headers: { "x-token": t }, cache: "no-store" });
-      const dados = await lerResposta<{ codigo: string }>(resposta);
-      if (lerToken() === t) setCodigo(dados.codigo);
-    } catch (erro) {
-      setErro((erro as Error).message);
-    }
-  }
-
-  async function copiarCodigo() {
-    try {
-      await navigator.clipboard.writeText(codigo);
-      setSituacaoCodigo("Código copiado.");
-    } catch {
-      setSituacaoCodigo("Selecione o código para copiar.");
-    }
-  }
-
-  function trocarParticipante() {
-    setCodigo("");
-    void (async () => {
-      const atual = lerToken();
-      if (atual) await desligarNotificacoes(atual).catch(() => {});
-      esquecerToken();
-      router.replace("/");
-    })();
-  }
-
   async function salvarPerfil(dados: FormData) {
     if (!token || lerToken() !== token) throw new Error("Entre novamente para editar seu perfil.");
     const resposta = await fetch("/api/eu", { method: "PATCH", headers: { "x-token": token }, body: dados });
@@ -157,6 +117,24 @@ export default function PerfilPage() {
     if (lerToken() === token) {
       setEu(atualizado);
       setPerfilSalvo(true);
+    }
+  }
+
+  async function abrirAdministracao() {
+    setAbrindoAdmin(true);
+    setErro("");
+    try {
+      const resposta = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "entrarPerfil" }),
+      });
+      await lerResposta<{ ok: boolean }>(resposta);
+      router.push("/admin");
+    } catch (falha) {
+      setErro(falha instanceof TypeError ? "Confira sua conexão e tente abrir a administração novamente." : (falha as Error).message);
+    } finally {
+      setAbrindoAdmin(false);
     }
   }
 
@@ -213,17 +191,8 @@ export default function PerfilPage() {
             <>
               <Card className="border border-border ring-0 [--card-spacing:--spacing(4)]">
                 <CardHeader className="flex flex-row items-center gap-3.5">
-                  <Avatar aria-hidden="true" className="size-14 shrink-0 border border-primary/30">
-                    {avatar && <AvatarImage src={avatar} alt="" />}
-                    <AvatarFallback className="bg-secondary text-base font-semibold text-foreground">
-                      {eu.participante.nome
-                        .trim()
-                        .split(/\s+/)
-                        .slice(0, 2)
-                        .map((p) => p[0]?.toUpperCase())
-                        .join("") || "?"}
-                    </AvatarFallback>
-                  </Avatar>
+                  <AvatarPessoa foto={avatar} nome={eu.participante.nome} className="size-14 border border-primary/30"
+                    classNameIniciais="bg-secondary text-base font-semibold text-foreground" />
                   <div className="min-w-0 flex-1">
                     <h2 className="wrap-anywhere text-xl font-semibold tracking-tight">
                       {eu.participante.nome}
@@ -263,6 +232,13 @@ export default function PerfilPage() {
 
                   <div className="flex flex-wrap gap-2">
                     <EditarPerfil key={eu.participante.id} perfil={eu.participante} avatarAtual={avatar} salvar={salvarPerfil} />
+                    {eu.administrador && (
+                      <Button type="button" size="touch" variant="outline" disabled={abrindoAdmin}
+                        onClick={() => void abrirAdministracao()}>
+                        {abrindoAdmin ? <Spinner aria-hidden="true" /> : <Shield aria-hidden="true" />}
+                        Administração
+                      </Button>
+                    )}
                     <Button type="button" size="touch" variant="outline" onClick={() => void compartilhar()}>
                       {copiado ? (
                         <>
@@ -274,27 +250,13 @@ export default function PerfilPage() {
                         </>
                       )}
                     </Button>
-                    <Button type="button" size="touch" variant="outline" onClick={() => {
-                      setSituacaoCodigo("");
-                      if (codigo) setCodigo("");
-                      else void mostrarCodigo();
-                    }} aria-expanded={Boolean(codigo)}>
-                      {codigo ? "Ocultar código" : "Código de recuperação"}
-                    </Button>
                     <Link href="/copo" className={cn(buttonVariants({ size: "touch" }), "hidden lg:inline-flex")}>
                       <Camera className="size-4" aria-hidden="true" /> Registrar copo
                     </Link>
                   </div>
                   {perfilSalvo && <p role="status" className="text-sm text-success">Perfil atualizado.</p>}
+                  <InstalarChopp />
                   {token && <PreferenciaNotificacoes key={token} token={token} />}
-                  {codigo && (
-                    <div className="space-y-2 text-sm text-muted-foreground">
-                      <p>Em outro aparelho, toque em Recuperar perfil e informe este código, seu nome e sua equipe.</p>
-                      <code className="block select-all break-all text-base font-medium text-foreground">{codigo}</code>
-                      <Button type="button" size="touch" variant="outline" onClick={() => void copiarCodigo()}>Copiar código</Button>
-                      <p role="status">{situacaoCodigo}</p>
-                    </div>
-                  )}
                 </CardContent>
               </Card>
 
@@ -328,7 +290,7 @@ export default function PerfilPage() {
                             >
                               <AspectRatio ratio={3 / 4} className="overflow-hidden rounded-md bg-card">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={foto} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
+                                <img src={miniaturaFoto(foto, "feed")} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
                               </AspectRatio>
                             </DialogTrigger>
                             <DialogContent
@@ -360,31 +322,6 @@ export default function PerfilPage() {
                 )}
               </section>
 
-              <div className="border-t border-border pt-3">
-                <AlertDialog>
-                  <AlertDialogTrigger
-                    render={
-                      <Button variant="ghost" size="touch" className="-ml-2 px-2 text-muted-foreground" />
-                    }
-                  >
-                    <UserRoundX className="size-4" aria-hidden="true" /> Trocar participante
-                  </AlertDialogTrigger>
-                  <AlertDialogContent className="w-[calc(100%-2rem)] rounded-xl motion-reduce:animate-none">
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Trocar participante?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        Seus copos continuam registrados. Para registrar novos copos neste dispositivo, entre com outro nome ou retome sua conta depois.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel size="touch">Cancelar</AlertDialogCancel>
-                      <AlertDialogAction size="touch" onClick={trocarParticipante}>
-                        Trocar participante
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
             </>
           )}
         </>
