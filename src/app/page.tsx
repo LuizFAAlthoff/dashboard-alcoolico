@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, CircleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -14,7 +14,6 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, idEnvio, lerResposta, salvarToken, useToken } from "@/lib/cliente";
-import { cn } from "@/lib/utils";
 
 const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
@@ -45,6 +44,15 @@ function CadastroConteudo() {
   const [semConvite, setSemConvite] = useState(false);
   const envio = useRef(false);
   const tentativa = useRef<{ nome: string; area: string; id: string } | null>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const modoAnterior = useRef(false);
+
+  useEffect(() => {
+    if (modoAnterior.current !== recuperando) {
+      modoAnterior.current = recuperando;
+      titulo.current?.focus();
+    }
+  }, [recuperando]);
 
   useEffect(() => {
     if (!token) return;
@@ -156,21 +164,18 @@ function CadastroConteudo() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-[512px] flex-1 flex-col px-4 pt-6 pb-8 sm:pt-12">
-      <header className="flex items-center gap-3 border-b border-border pb-5">
-        <LogoChoppBi className="size-11 shrink-0" />
-        <div className="min-w-0">
-          <span className="block text-base font-bold tracking-tight">CHOPP BI</span>
-          <span className="block text-xs text-muted-foreground">Business Intelligence aplicado à confraternização</span>
-        </div>
+    <main className="mx-auto flex w-full max-w-[512px] flex-1 flex-col px-4 pt-5 pb-8 sm:pt-10">
+      <header className="flex items-center gap-2.5 border-b border-border pb-3">
+        <LogoChoppBi className="size-9 shrink-0" />
+        <span className="text-base font-bold tracking-tight">CHOPP BI</span>
       </header>
 
-      <div className="mt-7 space-y-2">
-        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">
-          {recuperando ? "Recuperar perfil" : "Cadastro na festa"}
+      <div className="mt-5 space-y-1">
+        <h1 ref={titulo} tabIndex={-1} className="text-[28px]/[34px] font-[650] tracking-tight focus:outline-none">
+          {recuperando ? "Recuperar perfil" : "Entrar na festa"}
         </h1>
         <p className="text-muted-foreground">
-          {recuperando ? "Informe o nome, a equipe e o código do seu perfil." : "Entre uma vez só. Seu acesso fica salvo no celular."}
+          {recuperando ? "Use os dados do seu cadastro para entrar neste aparelho." : "Use seu nome e equipe. Seu acesso fica salvo neste aparelho."}
         </p>
       </div>
 
@@ -185,16 +190,33 @@ function CadastroConteudo() {
           <AlertDescription>Abra o link enviado pela organização ou escaneie o QR Code no telão.</AlertDescription>
         </Alert>
       ) : (
-        <form onSubmit={enviar} noValidate className="mt-6 space-y-6" aria-busy={enviando}>
-          <Button type="button" variant="outline" size="touch" className="w-full" disabled={enviando}
-            onClick={() => mudarModo(!recuperando)}>
-            {recuperando ? "Voltar ao cadastro" : "Já tenho cadastro"}
-          </Button>
+        <form onSubmit={enviar} noValidate className="mt-3 space-y-3" aria-busy={enviando}>
+          <div className="flex flex-wrap items-center gap-x-2 text-sm">
+            {!recuperando && <span className="text-muted-foreground">Já tem cadastro?</span>}
+            <button type="button" disabled={enviando} onClick={() => mudarModo(!recuperando)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              {recuperando && <ArrowLeft className="size-4" aria-hidden="true" />}
+              {recuperando ? "Voltar ao cadastro" : "Recuperar perfil"}
+            </button>
+          </div>
           {cadastroInvalido && (
             <Alert className="rounded-lg p-3">
               <CircleAlert />
               <AlertDescription>Recupere seu perfil ou faça um novo cadastro neste aparelho.</AlertDescription>
             </Alert>
+          )}
+
+          {recuperando && (
+            <div className="space-y-3">
+              {conflito && !erro && <p role="status" className="text-sm font-semibold">Cadastro já encontrado</p>}
+              <Field className="gap-2">
+                <FieldLabel htmlFor="codigo-recuperacao">Código de recuperação</FieldLabel>
+                <Input id="codigo-recuperacao" value={codigo} onChange={(e) => setCodigo(e.target.value)}
+                  maxLength={48} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                  aria-describedby="codigo-ajuda" required className="h-12 bg-card px-3 text-base md:text-base" />
+                <FieldDescription id="codigo-ajuda">No aparelho em que você já entrou, abra Meu perfil → Código de recuperação.</FieldDescription>
+              </Field>
+            </div>
           )}
 
           <div className="space-y-4">
@@ -220,35 +242,6 @@ function CadastroConteudo() {
 
             <Field data-invalid={erroArea} className="gap-2">
               <FieldLabel htmlFor="area">Área ou time</FieldLabel>
-              {areas.length > 0 && (
-                <div role="group" aria-label="Áreas já cadastradas" className="flex flex-wrap gap-1.5 pb-1">
-                  {areas.slice(0, 8).map((opcao) => {
-                    const selecionada = normalizar(areaDigitada) === normalizar(opcao);
-                    return (
-                      <button
-                        key={opcao}
-                        type="button"
-                        aria-pressed={selecionada}
-                        onClick={() => {
-                          setArea(opcao);
-                          setConflito(false);
-                        }}
-                        className={cn(
-                          "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                          selecionada
-                            ? "border-transparent bg-[#eef1f7] text-[#0b0d12] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
-                            : "border-white/[0.10] bg-white/[0.04] text-muted-foreground hover:border-white/[0.22] hover:bg-white/[0.08] hover:text-foreground",
-                        )}
-                      >
-                        {selecionada && (
-                          <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-                        )}
-                        {opcao}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
               <Combobox<string>
                 items={sugestoes}
                 filter={null}
@@ -266,12 +259,12 @@ function CadastroConteudo() {
               >
                 <ComboboxInput
                   id="area"
-                  placeholder="Ou digite sua área/time"
-                  showTrigger={false}
+                  placeholder={areas.length ? "Selecione ou digite sua equipe" : "Digite sua equipe"}
+                  showTrigger={areas.length > 0}
                   maxLength={40}
                   aria-required="true"
                   aria-invalid={erroArea || undefined}
-                  aria-describedby={erroArea ? "area-erro" : "area-ajuda"}
+                  aria-describedby={erroArea ? "area-erro" : undefined}
                   className="h-12 w-full bg-card [&_input]:px-3 [&_input]:text-base"
                 />
                 <ComboboxContent className="min-w-(--anchor-width) duration-150 ease-out motion-reduce:animate-none">
@@ -284,27 +277,14 @@ function CadastroConteudo() {
                   </ComboboxList>
                 </ComboboxContent>
               </Combobox>
-              {erroArea ? (
+              {erroArea && (
                 <FieldError id="area-erro" className="text-error">Informe pelo menos 2 caracteres.</FieldError>
-              ) : (
-                <FieldDescription id="area-ajuda">Toque em uma área acima ou digite outra nova.</FieldDescription>
               )}
             </Field>
           </div>
 
-          {recuperando ? (
-            <div className="space-y-3">
-              {conflito && !erro && <p role="status" className="text-sm font-semibold">Cadastro já encontrado</p>}
-              <Field className="gap-2">
-                <FieldLabel htmlFor="codigo-recuperacao">Código de recuperação</FieldLabel>
-                <Input id="codigo-recuperacao" value={codigo} onChange={(e) => setCodigo(e.target.value)}
-                  maxLength={48} autoCapitalize="characters" autoComplete="off" spellCheck={false}
-                  aria-describedby="codigo-ajuda" required className="h-12 bg-card px-3 text-base md:text-base" />
-                <FieldDescription id="codigo-ajuda">No aparelho em que você já entrou, abra Meu perfil → Código de recuperação.</FieldDescription>
-              </Field>
-            </div>
-          ) : (
-            <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4 focus-within:border-ring">
+          {!recuperando && (
+            <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-3 focus-within:border-ring">
               <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="foto-aviso" />
               <span className="space-y-1">
                 <span id="aceite-titulo" className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
@@ -318,7 +298,7 @@ function CadastroConteudo() {
           {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
 
           <Button type="submit" size="action" disabled={enviando || (recuperando ? !codigo.trim() : !aceito)} className="w-full">
-            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>{recuperando ? "Recuperar meu perfil" : "Entrar na dinâmica"} <ArrowRight className="size-5" aria-hidden="true" /></>}
+            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>{recuperando ? "Recuperar meu perfil" : "Entrar na festa"} <ArrowRight className="size-5" aria-hidden="true" /></>}
           </Button>
         </form>
       )}

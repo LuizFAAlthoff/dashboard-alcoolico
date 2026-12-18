@@ -58,7 +58,8 @@ interface Banco {
   existeAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<boolean>;
   apagarCopo(id: string): Promise<Copo | null>;
   apagarMensagem(id: string): Promise<boolean>;
-  apagarTudo(): Promise<string[]>; // devolve as chaves das fotos apagadas
+  apagarParticipante(id: string): Promise<string[] | null>;
+  limparDados(manterPerfis: boolean): Promise<string[]>; // devolve as chaves das fotos apagadas
   ajustes(): Promise<Ajustes>;
   salvarAjustes(a: Partial<Ajustes>): Promise<Ajustes>;
 }
@@ -382,15 +383,33 @@ function bancoPostgres(url: string): Banco {
       ]);
       return removidas.length > 0;
     },
-    async apagarTudo() {
+    async apagarParticipante(id) {
       await migrar();
       const [, , registros, perfis] = await sql.transaction([
+        sql`SELECT id FROM participantes WHERE id = ${id} FOR UPDATE`,
+        sql`DELETE FROM reacoes WHERE participante_id = ${id}
+          OR (alvo_tipo = 'copo' AND alvo_id IN (
+            SELECT id FROM copos WHERE participante_id = ${id}
+          ))
+          OR (alvo_tipo = 'mensagem' AND alvo_id IN (
+            SELECT m.id FROM mensagens_feed m LEFT JOIN copos c ON c.id = m.copo_id
+            WHERE m.participante_id = ${id} OR c.participante_id = ${id}
+          ))`,
+        sql`DELETE FROM copos WHERE participante_id = ${id} RETURNING foto`,
+        sql`DELETE FROM participantes WHERE id = ${id} RETURNING foto_perfil AS foto`,
+      ]);
+      if (!perfis.length) return null;
+      const fotos = [...registros, ...perfis] as { foto: string | null }[];
+      return fotos.map((r) => r.foto).filter((f): f is string => !!f);
+    },
+    async limparDados(manterPerfis) {
+      await migrar();
+      const [, , registros, , perfis = []] = await sql.transaction([
         sql`DELETE FROM reacoes`,
         sql`DELETE FROM mensagens_feed`,
         sql`DELETE FROM copos RETURNING foto`,
-        sql`DELETE FROM participantes RETURNING foto_perfil AS foto`,
-        sql`DELETE FROM ajustes WHERE chave = 'reservaLiberada'`,
-        sql`DELETE FROM ajustes WHERE chave = 'liderPush'`,
+        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush')`,
+        ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
       const rows = [...registros, ...perfis] as { foto: string | null }[];
       return rows.map((r) => r.foto).filter((f): f is string => !!f);
@@ -654,18 +673,37 @@ function bancoLocal(): Banco {
         d.reacoes = d.reacoes.filter((r) => r.alvoTipo !== "mensagem" || r.alvoId !== id);
         return true;
       }),
-    apagarTudo: () =>
+    apagarParticipante: (id) =>
       alterar((d) => {
-        const fotos = [...d.copos.map((c) => c.foto), ...d.participantes.map((p) => p.fotoPerfil)]
-          .filter((f): f is string => !!f);
+        const perfil = d.participantes.find((p) => p.id === id);
+        if (!perfil) return null;
+        const copos = d.copos.filter((c) => c.participanteId === id);
+        const coposIds = new Set(copos.map((c) => c.id));
+        const mensagensIds = new Set(
+          d.mensagens.filter((m) => m.participanteId === id || (m.copoId && coposIds.has(m.copoId))).map((m) => m.id),
+        );
+        d.participantes = d.participantes.filter((p) => p.id !== id);
+        d.copos = d.copos.filter((c) => !coposIds.has(c.id));
+        d.mensagens = d.mensagens.filter((m) => !mensagensIds.has(m.id));
+        d.reacoes = d.reacoes.filter((r) => r.participanteId !== id &&
+          !(r.alvoTipo === "copo" ? coposIds : mensagensIds).has(r.alvoId));
+        d.inscricoesPush = d.inscricoesPush.filter((i) => i.participanteId !== id);
+        return [perfil.fotoPerfil, ...copos.map((c) => c.foto)].filter((f): f is string => !!f);
+      }),
+    limparDados: (manterPerfis) =>
+      alterar((d) => {
+        const fotos = d.copos.map((c) => c.foto);
+        if (!manterPerfis) {
+          fotos.push(...d.participantes.map((p) => p.fotoPerfil ?? null));
+          d.participantes = [];
+          d.inscricoesPush = [];
+        }
         d.copos = [];
-        d.participantes = [];
         d.mensagens = [];
         d.reacoes = [];
-        d.inscricoesPush = [];
         delete d.liderPush;
         delete d.ajustes.reservaLiberada;
-        return fotos;
+        return fotos.filter((f): f is string => !!f);
       }),
     async ajustes() {
       return { ...DEFAULTS, ...(await ler()).ajustes };

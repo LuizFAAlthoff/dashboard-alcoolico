@@ -289,7 +289,7 @@ export default function PerfilPage() {
                   {token && <PreferenciaNotificacoes key={token} token={token} />}
                   {codigo && (
                     <div className="space-y-2 text-sm text-muted-foreground">
-                      <p>Em outro aparelho, escolha Já tenho cadastro e informe este código.</p>
+                      <p>Em outro aparelho, toque em Recuperar perfil e informe este código, seu nome e sua equipe.</p>
                       <code className="block select-all break-all text-base font-medium text-foreground">{codigo}</code>
                       <Button type="button" size="touch" variant="outline" onClick={() => void copiarCodigo()}>Copiar código</Button>
                       <p role="status">{situacaoCodigo}</p>

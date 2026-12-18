@@ -20,15 +20,45 @@ import { cn } from "@/lib/utils";
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
 type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string };
+type PerfilAdmin = { id: string; nome: string; area: string };
 type Estado = {
   ajustes: Ajustes;
   participantes: number;
+  perfis: PerfilAdmin[];
   copos: CopoAdmin[];
   mensagens: MensagemAdmin[];
   convite: string;
   painel: string;
 };
-type Exclusao = { tipo: "copo"; copo: CopoAdmin } | { tipo: "mensagem"; mensagem: MensagemAdmin } | { tipo: "todos" };
+type Exclusao =
+  | { tipo: "copo"; copo: CopoAdmin }
+  | { tipo: "mensagem"; mensagem: MensagemAdmin }
+  | { tipo: "perfil"; perfil: PerfilAdmin }
+  | { tipo: "registros" }
+  | { tipo: "todos" };
+
+function detalhesExclusao(acao: Exclusao) {
+  switch (acao.tipo) {
+    case "copo":
+      return { titulo: "Apagar este copo?", descricao: `O copo de ${acao.copo.nome}, registrado às ${hora(acao.copo.criadoEm)}, e sua selfie serão removidos.` };
+    case "mensagem":
+      return { titulo: "Apagar esta mensagem?", descricao: `A mensagem de ${acao.mensagem.nome} será removida do feed.` };
+    case "perfil":
+      return { titulo: `Excluir o perfil de ${acao.perfil.nome}?`, descricao: `O perfil da equipe ${acao.perfil.area}, suas fotos, copos e mensagens serão removidos de forma definitiva.` };
+    case "registros":
+      return {
+        titulo: "Zerar os registros?",
+        descricao: "Apaga copos, selfies, recados, comentários e reações e volta ao estoque inicial. Os perfis, fotos de perfil e acessos ficam salvos.",
+        frase: "ZERAR REGISTROS",
+      };
+    case "todos":
+      return {
+        titulo: "Apagar todos os dados?",
+        descricao: "Participantes, copos, fotos e mensagens da festa serão removidos de forma definitiva.",
+        frase: "APAGAR TUDO",
+      };
+  }
+}
 
 async function chamar<T>(corpo: object, signal?: AbortSignal) {
   const resposta = await fetch("/api/admin", {
@@ -57,6 +87,9 @@ export default function Admin() {
   const gatilho = useRef<HTMLButtonElement | null>(null);
   const tituloCopos = useRef<HTMLHeadingElement>(null);
   const tituloMensagens = useRef<HTMLHeadingElement>(null);
+  const tituloPerfis = useRef<HTMLElement>(null);
+  const dialogo = exclusao && detalhesExclusao(exclusao);
+  const confirmaExclusao = !dialogo?.frase || confirmacao === dialogo.frase;
 
   function mostrarEstado(dados: Estado) {
     setEstado(dados);
@@ -125,7 +158,7 @@ export default function Admin() {
     const url = new URL(estado.convite, window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
-      setMensagem({ texto: "Convite copiado." });
+      setMensagem({ texto: "Link da festa copiado." });
     } catch {
       setConviteVisivel(url);
     }
@@ -187,16 +220,19 @@ export default function Admin() {
   }
 
   function excluir() {
-    if (!exclusao || (exclusao.tipo === "todos" && confirmacao !== "APAGAR TUDO")) return;
+    if (!exclusao || !confirmaExclusao) return;
     const acao = exclusao;
     setExclusao(null);
     void executar(async () => {
-      if (acao.tipo === "todos") {
-        await chamar({ acao: "apagarTudo", confirmacao });
-        setEstado((anterior) => anterior && {
-          ...anterior, copos: [], mensagens: [], participantes: 0, ajustes: { ...anterior.ajustes, reservaLiberada: false },
-        });
-        setMensagem({ texto: "Participantes, copos e selfies apagados." });
+      if (acao.tipo === "todos" || acao.tipo === "registros") {
+        await chamar({ acao: acao.tipo === "todos" ? "apagarTudo" : "zerarRegistros", confirmacao });
+        mostrarEstado(await chamar<Estado>({ acao: "listar" }));
+        setMensagem({ texto: acao.tipo === "todos" ? "Dados da festa apagados." : "Registros zerados. Os perfis continuam ativos." });
+      } else if (acao.tipo === "perfil") {
+        await chamar({ acao: "apagarParticipante", id: acao.perfil.id });
+        mostrarEstado(await chamar<Estado>({ acao: "listar" }));
+        setMensagem({ texto: `Perfil de ${acao.perfil.nome} excluído.` });
+        tituloPerfis.current?.focus();
       } else if (acao.tipo === "copo") {
         const { ok } = await chamar<{ ok: boolean }>({ acao: "apagarCopo", id: acao.copo.id });
         setEstado((anterior) => anterior && {
@@ -252,7 +288,7 @@ export default function Admin() {
             <RefreshCw className="size-4" aria-hidden="true" /> Atualizar listas
           </Button>
           <Button type="button" variant="outline" size="touch" onClick={() => void copiarConvite()}>
-            <Link2 className="size-4" aria-hidden="true" /> Copiar convite
+            <Link2 className="size-4" aria-hidden="true" /> Copiar link da festa
           </Button>
         </div>
         {conviteVisivel && <Input aria-label="Link de convite" value={conviteVisivel} readOnly onFocus={(e) => e.currentTarget.select()} />}
@@ -313,9 +349,47 @@ export default function Admin() {
         </Card>
         <Card className="border border-error/30 ring-0 lg:col-start-1 lg:row-start-2" role="region" aria-labelledby="excluir-dados">
           <CardHeader><h2 id="excluir-dados" className="text-lg font-semibold">Exclusão dos dados</h2></CardHeader>
-          <CardContent className="space-y-3"><p className="text-muted-foreground">Remove os participantes, copos e selfies da festa de forma definitiva.</p><Button size="touch" type="button" variant="destructive" disabled={ocupado} onClick={(e) => abrirExclusao({ tipo: "todos" }, e.currentTarget)}>Apagar todos os dados</Button></CardContent>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">Limpa o painel e o feed para o início da festa. Os perfis continuam ativos.</p>
+              <Button size="touch" type="button" variant="outline" disabled={ocupado}
+                onClick={(e) => abrirExclusao({ tipo: "registros" }, e.currentTarget)}>Zerar registros</Button>
+            </div>
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="text-sm text-muted-foreground">Exclusão definitiva dos registros e de todos os perfis.</p>
+              <Button size="touch" type="button" variant="destructive" disabled={ocupado}
+                onClick={(e) => abrirExclusao({ tipo: "todos" }, e.currentTarget)}>Apagar todos os dados</Button>
+            </div>
+          </CardContent>
         </Card>
       </div>
+
+      <Card className="min-w-0 border border-border ring-0" role="region" aria-label="Perfis cadastrados">
+        <CardContent>
+          <details>
+            <summary ref={tituloPerfis} className="min-h-11 cursor-pointer rounded-sm py-2 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring">
+              Perfis cadastrados ({num(estado.participantes)})
+            </summary>
+            {estado.perfis.length ? (
+              <ul className="divide-y divide-border">
+                {[...estado.perfis].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((perfil) => (
+                  <li key={perfil.id} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0 wrap-anywhere">
+                      <p className="text-sm font-medium">{perfil.nome}</p>
+                      <p className="text-xs text-muted-foreground">{perfil.area}</p>
+                    </div>
+                    <Button size="touch" type="button" variant="ghost" aria-label={`Excluir perfil de ${perfil.nome} (${perfil.area})`}
+                      disabled={ocupado} className="size-11 shrink-0 px-0 text-error hover:text-error"
+                      onClick={(e) => abrirExclusao({ tipo: "perfil", perfil }, e.currentTarget)}>
+                      <Trash2 className="size-5" aria-hidden="true" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted-foreground">Nenhum perfil cadastrado.</p>}
+          </details>
+        </CardContent>
+      </Card>
 
       <Card className="min-w-0 border border-border ring-0" role="region" aria-labelledby="mensagens-admin">
         <CardHeader>
@@ -385,19 +459,11 @@ export default function Admin() {
       <AlertDialog open={exclusao !== null} onOpenChange={(aberto) => { if (!aberto) setExclusao(null); }}>
         <AlertDialogContent finalFocus={gatilho} className="w-[calc(100%-2rem)] motion-reduce:animate-none">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {exclusao?.tipo === "copo" ? "Apagar este copo?" : exclusao?.tipo === "mensagem" ? "Apagar esta mensagem?" : "Apagar todos os dados?"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {exclusao?.tipo === "copo"
-                ? `O copo de ${exclusao.copo.nome}, registrado às ${hora(exclusao.copo.criadoEm)}, e sua selfie serão removidos.`
-                : exclusao?.tipo === "mensagem"
-                  ? `A mensagem de ${exclusao.mensagem.nome} será removida do feed.`
-                  : "Participantes, copos, fotos e mensagens da festa serão removidos de forma definitiva."}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{dialogo?.titulo}</AlertDialogTitle>
+            <AlertDialogDescription>{dialogo?.descricao}</AlertDialogDescription>
           </AlertDialogHeader>
-          {exclusao?.tipo === "todos" && <Field className="gap-2"><FieldLabel htmlFor="confirmar-exclusao">Digite APAGAR TUDO para confirmar</FieldLabel><Input id="confirmar-exclusao" className="h-11 text-base md:text-base" autoComplete="off" value={confirmacao} onChange={(evento) => setConfirmacao(evento.target.value)} /></Field>}
-          <AlertDialogFooter><AlertDialogCancel size="touch">Cancelar</AlertDialogCancel><AlertDialogAction size="touch" variant="destructive" disabled={exclusao?.tipo === "todos" && confirmacao !== "APAGAR TUDO"} onClick={excluir}>Apagar</AlertDialogAction></AlertDialogFooter>
+          {dialogo?.frase && <Field className="gap-2"><FieldLabel htmlFor="confirmar-exclusao">Digite {dialogo.frase} para confirmar</FieldLabel><Input id="confirmar-exclusao" className="h-11 text-base md:text-base" autoComplete="off" value={confirmacao} onChange={(evento) => setConfirmacao(evento.target.value)} /></Field>}
+          <AlertDialogFooter><AlertDialogCancel size="touch">Cancelar</AlertDialogCancel><AlertDialogAction size="touch" variant="destructive" disabled={!confirmaExclusao} onClick={excluir}>{exclusao?.tipo === "registros" ? "Zerar" : "Apagar"}</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </main>
