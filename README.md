@@ -27,7 +27,9 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 | `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
 | `/linha-do-tempo` | Tela **Evolução**: selfies por participante, com número do copo e horário. As fotos podem ser ampliadas. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
 | `/perfil` | Resumo pessoal, edição de nome, equipe e foto do perfil, compartilhamento do convite, código de recuperação e carrossel das suas selfies. Ao mudar de equipe, os copos da pessoa passam a contar para a nova equipe. |
-| `/admin` | Acesso da organização por senha, com sessão de oito horas. Permite copiar o convite, atualizar as listas, excluir copos, recados e comentários e ajustar o estoque. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
+| `/admin` | Acesso da organização por senha, com sessão de oito horas. Permite corrigir o volume de cada copo, ocultar ou restaurar uma selfie, moderar o feed e ajustar o estoque. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
+
+A festa está prevista para **20/12/2026, das 11h30 às 18h, no horário de Brasília**. A previsão de fim do estoque usa o volume dos últimos 60 minutos e considera cinco registros como amostra mínima. Durante a festa, quando o estoque tende a passar do horário de encerramento, o painel indica que deve durar até as 18h.
 
 Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
 

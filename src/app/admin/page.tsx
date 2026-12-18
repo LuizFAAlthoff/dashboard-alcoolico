@@ -1,22 +1,24 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
-import { RESERVA_LITROS } from "@/lib/config";
+import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/lib/config";
 import type { Ajustes } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type CopoAdmin = { id: string; nome: string; foto: string | null; criadoEm: string; volumeMl?: number | null };
+type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
 type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string };
 type Estado = {
   ajustes: Ajustes;
@@ -48,6 +50,8 @@ export default function Admin() {
   const [mensagensCompletas, setMensagensCompletas] = useState(false);
   const [conviteVisivel, setConviteVisivel] = useState("");
   const [exclusao, setExclusao] = useState<Exclusao | null>(null);
+  const [emEdicao, setEmEdicao] = useState<CopoAdmin | null>(null);
+  const [fotoOculta, setFotoOculta] = useState(false);
   const [confirmacao, setConfirmacao] = useState("");
   const operacao = useRef(false);
   const gatilho = useRef<HTMLButtonElement | null>(null);
@@ -144,6 +148,38 @@ export default function Admin() {
     });
   }
 
+  function abrirEdicao(copo: CopoAdmin, botao: HTMLButtonElement) {
+    gatilho.current = botao;
+    setMensagem(null);
+    setFotoOculta(Boolean(copo.fotoOculta));
+    setEmEdicao(copo);
+  }
+
+  function corrigirCopo(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (!emEdicao || !estado) return;
+    const { id, volumeMl: volumeSalvo, fotoOculta: ocultacaoSalva } = emEdicao;
+    const volumeAnterior = volumeSalvo ?? estado.ajustes.copoMl;
+    const volumeMl = Number(new FormData(evento.currentTarget).get("volumeMl"));
+    const correcao = {
+      volumeMl: volumeMl === volumeAnterior ? undefined : volumeMl,
+      fotoOculta: fotoOculta === Boolean(ocultacaoSalva) ? undefined : fotoOculta,
+    };
+    if (correcao.volumeMl === undefined && correcao.fotoOculta === undefined) {
+      setEmEdicao(null);
+      return;
+    }
+    void executar(async () => {
+      const atualizado = await chamar<Pick<CopoAdmin, "volumeMl" | "fotoOculta">>({ acao: "corrigirCopo", id, ...correcao });
+      setEstado((anterior) => anterior && {
+        ...anterior,
+        copos: anterior.copos.map((copo) => copo.id === id ? { ...copo, ...atualizado } : copo),
+      });
+      setEmEdicao(null);
+      setMensagem({ texto: "Registro corrigido." });
+    });
+  }
+
   function abrirExclusao(acao: Exclusao, botao: HTMLButtonElement) {
     gatilho.current = botao;
     setConfirmacao("");
@@ -221,13 +257,13 @@ export default function Admin() {
         </div>
         {conviteVisivel && <Input aria-label="Link de convite" value={conviteVisivel} readOnly onFocus={(e) => e.currentTarget.select()} />}
       </header>
-      {aviso}
+      {!emEdicao && aviso}
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)] lg:grid-rows-[auto_1fr]">
           <Card className="border border-border ring-0" role="region" aria-labelledby="ajustes">
             <CardHeader><h2 id="ajustes" className="text-lg font-semibold">Ajustes da festa</h2></CardHeader>
             <CardContent>
               <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-2" aria-busy={ocupado}>
-                <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Copo normal (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={2000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Copo normal (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={MAX_COPO_PADRAO_ML} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Field className="gap-2"><FieldLabel htmlFor="estoque-litros">Estoque inicial (L)</FieldLabel><Input id="estoque-litros" value={estoque} onChange={(e) => setEstoque(e.target.value)} type="number" inputMode="decimal" min={0} max={100000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Button size="action" type="submit" disabled={ocupado} className="sm:col-span-2 sm:justify-self-start">Salvar ajustes</Button>
               </form>
@@ -263,7 +299,11 @@ export default function Admin() {
                       <time dateTime={copo.criadoEm}>{hora(copo.criadoEm)}</time>
                       {" · ≈ "}{num(copo.volumeMl ?? estado.ajustes.copoMl)} ml
                     </p>
+                    {copo.fotoOculta && <p className="text-xs text-muted-foreground">Selfie oculta</p>}
                   </div>
+                  <Button size="touch" type="button" variant="ghost" aria-label={`Corrigir copo de ${copo.nome}`}
+                    disabled={ocupado} className="size-11 shrink-0 px-0"
+                    onClick={(e) => abrirEdicao(copo, e.currentTarget)}><Pencil className="size-4" aria-hidden="true" /></Button>
                   <Button size="touch" type="button" variant="ghost" aria-label={`Apagar copo de ${copo.nome}`} disabled={ocupado} className="size-11 px-0 text-error hover:text-error" onClick={(e) => abrirExclusao({ tipo: "copo", copo }, e.currentTarget)}><Trash2 className="size-5" aria-hidden="true" /></Button>
                 </li>
               ))}
@@ -312,6 +352,35 @@ export default function Admin() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={emEdicao !== null} onOpenChange={(aberto) => { if (!aberto && !ocupado) setEmEdicao(null); }}>
+        <DialogContent finalFocus={gatilho} showCloseButton={!ocupado}>
+          {emEdicao && (
+            <>
+              <DialogTitle>Corrigir registro</DialogTitle>
+              <DialogDescription>{emEdicao.nome} · {hora(emEdicao.criadoEm)}</DialogDescription>
+              <form key={emEdicao.id} className="space-y-4" onSubmit={corrigirCopo} aria-busy={ocupado}>
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="volume-corrigido">Volume deste copo (ml)</FieldLabel>
+                  <Input id="volume-corrigido" name="volumeMl" type="number" inputMode="decimal" min={1} max={MAX_VOLUME_REGISTRO_ML}
+                    step="any" required defaultValue={emEdicao.volumeMl ?? estado.ajustes.copoMl}
+                    className="h-11 text-base md:text-base" disabled={ocupado} />
+                </Field>
+                {emEdicao.foto && (
+                  <label htmlFor="ocultar-selfie" className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
+                    <Checkbox id="ocultar-selfie" checked={fotoOculta} onCheckedChange={setFotoOculta} disabled={ocupado} />
+                    <span>Ocultar selfie no painel, feed e evolução</span>
+                  </label>
+                )}
+                {mensagem?.erro && aviso}
+                <Button type="submit" size="touch" className="w-full" disabled={ocupado}>
+                  {ocupado && <Spinner aria-hidden="true" />}Salvar correção
+                </Button>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={exclusao !== null} onOpenChange={(aberto) => { if (!aberto) setExclusao(null); }}>
         <AlertDialogContent finalFocus={gatilho} className="w-[calc(100%-2rem)] motion-reduce:animate-none">

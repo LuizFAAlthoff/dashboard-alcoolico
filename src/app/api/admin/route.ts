@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { gravarSessaoAdmin, senhaAdminValida, temSessaoAdmin } from "@/lib/acesso-admin";
 import { caminhoConvite, chaveEvento } from "@/lib/acesso-evento";
 import { comErros } from "@/lib/api";
-import { adminKey } from "@/lib/config";
+import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos } from "@/lib/fotos";
 import { agendarNotificacao } from "@/lib/notificacoes";
@@ -52,12 +52,28 @@ async function _POST(req: Request) {
     case "ajustes": {
       const copoMl = Number(body.copoMl);
       const estoqueLitros = Number(body.estoqueLitros);
-      if (!(copoMl > 0 && copoMl <= 2000) || !(estoqueLitros >= 0 && estoqueLitros <= 100000))
+      if (!(copoMl > 0 && copoMl <= MAX_COPO_PADRAO_ML) || !(estoqueLitros >= 0 && estoqueLitros <= 100000))
         return Response.json({ erro: "Valores inválidos." }, { status: 400 });
       return Response.json({ ajustes: await db.salvarAjustes({ copoMl, estoqueLitros }) });
     }
     case "liberarReserva":
       return Response.json({ ajustes: await db.salvarAjustes({ reservaLiberada: true }) });
+    case "corrigirCopo": {
+      const { id, volumeMl, fotoOculta } = body;
+      if (typeof id !== "string" || !id || (volumeMl === undefined && fotoOculta === undefined)) {
+        return Response.json({ erro: "Selecione um copo e informe o que deseja corrigir." }, { status: 400 });
+      }
+      if (volumeMl !== undefined &&
+          (typeof volumeMl !== "number" || !Number.isFinite(volumeMl) || volumeMl < 1 || volumeMl > MAX_VOLUME_REGISTRO_ML)) {
+        return Response.json({ erro: `Informe um volume entre 1 e ${MAX_VOLUME_REGISTRO_ML} ml.` }, { status: 400 });
+      }
+      if (fotoOculta !== undefined && typeof fotoOculta !== "boolean") {
+        return Response.json({ erro: "Informe se a selfie deve ficar oculta." }, { status: 400 });
+      }
+      const copo = await db.corrigirCopo(id, { volumeMl, fotoOculta });
+      if (!copo) return Response.json({ erro: "Registro de copo não encontrado." }, { status: 404 });
+      return Response.json({ volumeMl: copo.volumeMl ?? null, fotoOculta: Boolean(copo.fotoOculta) });
+    }
     case "apagarCopo": {
       const copo = await db.apagarCopo(String(body.id ?? ""));
       if (copo) agendarNotificacao(undefined, true);

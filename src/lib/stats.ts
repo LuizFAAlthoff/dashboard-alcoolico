@@ -1,8 +1,9 @@
-import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, RESERVA_LITROS } from "./config";
+import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "./config";
 import { contagensVazias } from "./reacoes";
 import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, TipoReacao } from "./types";
 
 const fotoUrl = (chave: string | null) => (chave ? `/api/fotos/${chave}` : null);
+export const selfiePublica = (copo: Copo) => fotoUrl(copo.fotoOculta ? null : copo.foto);
 const MIN = 60_000;
 
 export const chaveArea = (area: string) =>
@@ -41,7 +42,7 @@ export function calcularDashboard(
 
   // ---- KPIs
   const inicioJanela = agora - JANELA_RITMO_MIN * MIN;
-  const coposJanela = copos.filter((c) => ts(c) >= inicioJanela);
+  const coposJanela = copos.filter((c) => ts(c) >= inicioJanela && ts(c) <= agora);
   const ritmoHora = (coposJanela.length * 60) / JANELA_RITMO_MIN;
   const ativos = new Set(coposJanela.map((c) => c.participanteId)).size;
   const litros = somarVolume(copos) / 1000;
@@ -49,7 +50,7 @@ export function calcularDashboard(
   const estoqueRestanteL = Math.max(0, estoqueLitros - litros);
   const litrosPorHora = (somarVolume(coposJanela) / 1000) * (60 / JANELA_RITMO_MIN);
   const fimPrevisto =
-    estoqueRestanteL > 0 && litrosPorHora > 0
+    estoqueRestanteL > 0 && litrosPorHora > 0 && coposJanela.length >= MIN_REGISTROS_PREVISAO
       ? new Date(agora + (estoqueRestanteL / litrosPorHora) * 60 * MIN).toISOString()
       : null;
   const bebedores = porPessoa.size;
@@ -59,8 +60,8 @@ export function calcularDashboard(
     .map((p) => {
       const meus = porPessoa.get(p.id) ?? [];
       const ultimo = meus.at(-1);
-      const comFoto = [...meus].reverse().find((c) => c.foto);
-      const selfie = fotoUrl(comFoto?.foto ?? null);
+      const comFoto = meus.findLast((c) => c.foto && !c.fotoOculta);
+      const selfie = comFoto ? selfiePublica(comFoto) : null;
       return {
         id: p.id,
         nome: p.nome,
@@ -70,7 +71,7 @@ export function calcularDashboard(
         ultimoCopo: ultimo?.criadoEm ?? null,
         foto: fotoUrl(p.fotoPerfil ?? null) ?? selfie,
         selfie,
-        naJanela: meus.filter((c) => ts(c) >= inicioJanela).length,
+        naJanela: meus.filter((c) => ts(c) >= inicioJanela && ts(c) <= agora).length,
       };
     })
     .sort(
@@ -134,7 +135,7 @@ export function calcularDashboard(
       id: c.id,
       nome: pessoa.get(c.participanteId)?.nome ?? "?",
       area: pessoa.get(c.participanteId)?.area ?? "",
-      foto: fotoUrl(c.foto),
+      foto: selfiePublica(c),
       criadoEm: c.criadoEm,
       n: ordem.get(c.id) ?? 0,
     }));
@@ -154,6 +155,7 @@ export function calcularDashboard(
       bebedores,
       ativos,
       ritmoHora,
+      registrosNaJanela: coposJanela.length,
       mediaPorPessoa: bebedores ? copos.length / bebedores : 0,
       estoqueLitros,
       estoqueRestanteL,
@@ -180,7 +182,7 @@ export function calcularLinhaDoTempo(participantes: Participante[], copos: Copo[
         area: p.area,
         total: meus.length,
         fotos: meus
-          .map((c, i) => ({ id: c.id, n: i + 1, criadoEm: c.criadoEm, foto: fotoUrl(c.foto) }))
+          .map((c, i) => ({ id: c.id, n: i + 1, criadoEm: c.criadoEm, foto: selfiePublica(c) }))
           .filter((f): f is typeof f & { foto: string } => !!f.foto),
       };
     })
@@ -265,7 +267,8 @@ export function calcularFeed(
     lista.push(c);
     porPessoa.set(c.participanteId, lista);
     ordem.set(c.id, lista.length);
-    if (c.foto) avatarPorPessoa.set(c.participanteId, fotoUrl(c.foto));
+    const selfie = selfiePublica(c);
+    if (selfie) avatarPorPessoa.set(c.participanteId, selfie);
   }
 
   const reacoesPorAlvo = new Map<string, Reacao[]>();
@@ -310,7 +313,7 @@ export function calcularFeed(
       area: autor?.area ?? "",
       avatar: avatarDe(c.participanteId),
       n: ordem.get(c.id) ?? 1,
-      foto: fotoUrl(c.foto),
+      foto: selfiePublica(c),
       legenda: c.legenda ?? null,
       criadoEm: c.criadoEm,
       contagens,
@@ -342,7 +345,7 @@ export function calcularFeed(
 
   return {
     agora: new Date(agora).toISOString(),
-    totalFotos: copos.filter((c) => !!c.foto).length,
+    totalFotos: copos.filter((c) => c.foto && !c.fotoOculta).length,
     totalMensagens: mensagensLivres.length,
     itens,
   };

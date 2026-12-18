@@ -31,7 +31,7 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
-import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, RESERVA_LITROS } from "@/lib/config";
+import { HORARIO_FESTA, INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +40,11 @@ const LIMITE_RANKING_MOBILE = 5;
 const LIMITE_RANKING_DESKTOP = 7;
 const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
 const acompanharHorario = matchByDataKey("t");
+const diaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, day: "2-digit", month: "2-digit" });
+const horaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
+const inicioFesta = Date.parse(HORARIO_FESTA.inicio);
+const fimFesta = Date.parse(HORARIO_FESTA.fim);
+const rotuloHorario = (instante: number) => horaBrasilia.format(instante).replace(/:00$/, "h").replace(":", "h");
 
 type EuResumo = {
   participante: { id: string; nome: string; area: string };
@@ -47,13 +52,32 @@ type EuResumo = {
   posicao: number | null;
 };
 
-function calcularPrevisaoEstoque(kpis: Dashboard["kpis"], agora: string) {
-  if (kpis.estoqueRestanteL <= 0) return "Esgotado";
-  if (!kpis.fimPrevisto) return "Sem previsão";
-  const fim = new Date(kpis.fimPrevisto);
-  return fim.toDateString() === new Date(agora).toDateString()
-    ? hora(kpis.fimPrevisto)
-    : fim.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+type PrevisaoEstoque = { texto: string; horario?: string; data?: string; duraAteOFim?: boolean };
+
+function calcularPrevisaoEstoque(kpis: Dashboard["kpis"], agora: string): PrevisaoEstoque {
+  if (kpis.estoqueRestanteL <= 0) return { texto: "Esgotado" };
+  if (!kpis.fimPrevisto) {
+    if (kpis.registrosNaJanela > 0) return { texto: "Calculando o ritmo" };
+    return { texto: kpis.copos > 0 ? "Sem registros recentes" : "Aguardando registros" };
+  }
+  const instante = Date.parse(agora);
+  const fim = Date.parse(kpis.fimPrevisto);
+  if (instante >= inicioFesta && instante < fimFesta && fim >= fimFesta) {
+    return { texto: `Deve durar até as ${rotuloHorario(fimFesta)}`, duraAteOFim: true };
+  }
+  const data = diaBrasilia.format(fim);
+  return {
+    texto: horaBrasilia.format(fim),
+    horario: kpis.fimPrevisto,
+    data: data === diaBrasilia.format(instante) ? undefined : data,
+  };
+}
+
+function progressoPrevisao(kpis: Dashboard["kpis"]) {
+  const registros = kpis.registrosNaJanela;
+  return kpis.estoqueRestanteL > 0 && registros > 0 && registros < MIN_REGISTROS_PREVISAO
+    ? `${registros} de ${MIN_REGISTROS_PREVISAO} registros em ${JANELA_RITMO_MIN} min`
+    : null;
 }
 
 export default function Painel() {
@@ -193,6 +217,11 @@ export default function Painel() {
           <LogoChoppBi className="size-10 shrink-0 sm:size-11" />
           <div className="min-w-0">
             <h1 className="text-[clamp(1.25rem,4vw,1.75rem)] leading-tight font-bold tracking-tight">CHOPP BI</h1>
+            <p className="text-xs leading-5 text-muted-foreground sm:text-sm">
+              {diaBrasilia.format(inicioFesta)} ·{" "}
+              <time dateTime={HORARIO_FESTA.inicio}>{rotuloHorario(inicioFesta)}</time>
+              {"–"}<time dateTime={HORARIO_FESTA.fim}>{rotuloHorario(fimFesta)}</time> · Brasília
+            </p>
             <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground sm:text-sm">
               <span className="hidden 2xl:inline">Business Intelligence aplicado à confraternização</span>
               <span className="hidden 2xl:inline" aria-hidden="true">·</span>
@@ -440,6 +469,7 @@ function BarrilMobile({ dados, percentual, critico }: { dados: Dashboard; percen
   const { kpis } = dados;
   const esgotado = kpis.estoqueRestanteL <= 0;
   const previsao = calcularPrevisaoEstoque(kpis, dados.agora);
+  const progresso = progressoPrevisao(kpis);
 
   return (
     <Card role="region" aria-labelledby="estoque-mobile" className={cn(
@@ -481,10 +511,13 @@ function BarrilMobile({ dados, percentual, critico }: { dados: Dashboard; percen
             <span>de {num(kpis.estoqueLitros)} L</span>
           </p>
           <p className="text-xs text-muted-foreground tabular-nums">
-            {kpis.fimPrevisto && !esgotado ? (
-              <>Fim previsto <time dateTime={kpis.fimPrevisto} className="font-medium text-foreground">{previsao}</time></>
-            ) : previsao}
+            {previsao.horario ? (
+              <>Fim previsto <time dateTime={previsao.horario} className="font-medium text-foreground">
+                {previsao.data && `${previsao.data}, `}{previsao.texto}
+              </time></>
+            ) : <span className={cn(previsao.duraAteOFim && "font-medium text-success")}>{previsao.texto}</span>}
           </p>
+          {progresso && <p className="text-[11px] text-muted-foreground">{progresso}</p>}
           {dados.ajustes.reservaLiberada && (
             <p className="text-[11px] text-muted-foreground">Reserva de {RESERVA_LITROS} L liberada</p>
           )}
@@ -660,11 +693,8 @@ function CardEstoque({
   critico: boolean;
 }) {
   const esgotado = kpis.estoqueRestanteL <= 0;
-  const fimPrevisto = esgotado ? null : kpis.fimPrevisto;
-  const fim = fimPrevisto ? new Date(fimPrevisto) : null;
-  const dataPrevista = fim && fim.toDateString() !== new Date(agora).toDateString()
-    ? fim.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
-    : null;
+  const previsao = calcularPrevisaoEstoque(kpis, agora);
+  const progresso = progressoPrevisao(kpis);
 
   return (
     <Card
@@ -691,17 +721,19 @@ function CardEstoque({
         <div className="min-w-0 space-y-1">
           <p className={cn(
             "font-semibold tracking-tight tabular-nums",
-            fimPrevisto ? "text-2xl/8 lg:text-4xl/10 2xl:text-5xl/12" : "text-xl/7 lg:text-2xl/8 2xl:text-3xl/9",
+            previsao.horario ? "text-2xl/8 lg:text-4xl/10 2xl:text-5xl/12" : "text-xl/7 lg:text-2xl/8 2xl:text-3xl/9",
             esgotado && "text-error",
+            previsao.duraAteOFim && "text-success",
           )}>
-            {fimPrevisto ? (
-              <time dateTime={fimPrevisto} className="flex flex-wrap items-baseline gap-x-2">
-                {hora(fimPrevisto)}
-                {dataPrevista && <span className="text-sm font-medium text-muted-foreground">{dataPrevista}</span>}
+            {previsao.horario ? (
+              <time dateTime={previsao.horario} className="flex flex-wrap items-baseline gap-x-2">
+                {previsao.texto}
+                {previsao.data && <span className="text-sm font-medium text-muted-foreground">{previsao.data}</span>}
               </time>
-            ) : esgotado ? "Esgotado" : "Sem previsão"}
+            ) : previsao.texto}
           </p>
-          {fimPrevisto && <p className="text-xs text-muted-foreground">Ritmo dos últimos {JANELA_RITMO_MIN} min</p>}
+          {kpis.fimPrevisto && !esgotado && <p className="text-xs text-muted-foreground">Ritmo dos últimos {JANELA_RITMO_MIN} min</p>}
+          {progresso && <p className="text-xs text-muted-foreground">{progresso}</p>}
         </div>
         <div className="min-w-0 space-y-1.5">
           <p className={cn("text-xs font-medium text-muted-foreground", critico && !esgotado && "text-error")}>
