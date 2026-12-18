@@ -52,6 +52,7 @@ export default function PerfilPage() {
   const [erro, setErro] = useState("");
   const [copiado, setCopiado] = useState(false);
   const [codigo, setCodigo] = useState("");
+  const [situacaoCodigo, setSituacaoCodigo] = useState("");
   const [perfilSalvo, setPerfilSalvo] = useState(false);
 
   const carregar = useCallback(async (signal?: AbortSignal) => {
@@ -127,6 +128,15 @@ export default function PerfilPage() {
       if (lerToken() === t) setCodigo(dados.codigo);
     } catch (erro) {
       setErro((erro as Error).message);
+    }
+  }
+
+  async function copiarCodigo() {
+    try {
+      await navigator.clipboard.writeText(codigo);
+      setSituacaoCodigo("Código copiado.");
+    } catch {
+      setSituacaoCodigo("Selecione o código para copiar.");
     }
   }
 
@@ -264,7 +274,11 @@ export default function PerfilPage() {
                         </>
                       )}
                     </Button>
-                    <Button type="button" size="touch" variant="outline" onClick={() => codigo ? setCodigo("") : void mostrarCodigo()} aria-expanded={Boolean(codigo)}>
+                    <Button type="button" size="touch" variant="outline" onClick={() => {
+                      setSituacaoCodigo("");
+                      if (codigo) setCodigo("");
+                      else void mostrarCodigo();
+                    }} aria-expanded={Boolean(codigo)}>
                       {codigo ? "Ocultar código" : "Código de recuperação"}
                     </Button>
                     <Link href="/copo" className={cn(buttonVariants({ size: "touch" }), "hidden lg:inline-flex")}>
@@ -274,9 +288,12 @@ export default function PerfilPage() {
                   {perfilSalvo && <p role="status" className="text-sm text-success">Perfil atualizado.</p>}
                   {token && <PreferenciaNotificacoes key={token} token={token} />}
                   {codigo && (
-                    <p className="text-sm text-muted-foreground">
-                      Guarde para entrar neste perfil em outro aparelho. <code className="block select-all text-base font-medium text-foreground">{codigo}</code>
-                    </p>
+                    <div className="space-y-2 text-sm text-muted-foreground">
+                      <p>Em outro aparelho, escolha Já tenho cadastro e informe este código.</p>
+                      <code className="block select-all break-all text-base font-medium text-foreground">{codigo}</code>
+                      <Button type="button" size="touch" variant="outline" onClick={() => void copiarCodigo()}>Copiar código</Button>
+                      <p role="status">{situacaoCodigo}</p>
+                    </div>
                   )}
                 </CardContent>
               </Card>

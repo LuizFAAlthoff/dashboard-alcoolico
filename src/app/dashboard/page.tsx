@@ -30,9 +30,8 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
-import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN } from "@/lib/config";
+import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, RESERVA_LITROS } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -308,68 +307,13 @@ export default function Painel() {
             />
           </section>
 
-          {/* KPIs complementares no mobile: card único 2x2 compacto abaixo do gráfico */}
-          <Card
-            role="region"
-            aria-label="Ritmo, participantes e estoque"
-            className="order-3 border border-border bg-gradient-to-b from-white/[0.025] to-transparent ring-0 [--card-spacing:--spacing(3.5)] md:hidden"
-          >
-            <CardContent className="grid grid-cols-2 gap-x-4 gap-y-3">
-              <div className="relative isolate min-w-0 space-y-0.5 overflow-hidden">
-                <IlustracaoMetrica icone={<IconeRitmo />} compacta />
-                <p className="text-xs text-muted-foreground">Ritmo atual</p>
-                <p className="text-xl/7 font-semibold tabular-nums">
-                  {num(dados.kpis.ritmoHora)}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">copos/h</span>
-                </p>
-                <p className="text-[11px] text-muted-foreground">última hora</p>
-              </div>
-              <div className="relative isolate min-w-0 space-y-0.5 overflow-hidden">
-                <IlustracaoMetrica icone={<IconeMedia />} compacta />
-                <p className="text-xs text-muted-foreground">Média por bebedor</p>
-                <p className="text-xl/7 font-semibold tabular-nums">
-                  {num(dados.kpis.mediaPorPessoa, 1)}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">copos</span>
-                </p>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
-                  {num(dados.kpis.bebedores)} com registro
-                </p>
-              </div>
-              <div className="relative isolate min-w-0 space-y-0.5 overflow-hidden border-t border-border/70 pt-2.5">
-                <IlustracaoMetrica icone={<IconeParticipantes />} compacta />
-                <p className="text-xs text-muted-foreground">Participantes</p>
-                <p className="text-xl/7 font-semibold tabular-nums">{num(dados.kpis.participantes)}</p>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
-                  {num(dados.kpis.ativos)} {dados.kpis.ativos === 1 ? "ativo" : "ativos"} na hora
-                </p>
-              </div>
-              <div className="relative isolate min-w-0 space-y-1 overflow-hidden border-t border-border/70 pt-2.5">
-                <IlustracaoMetrica icone={estoqueCritico ? <IconeUltimaRodada className="opacity-65" /> : <IconeEstoque className="opacity-65" />} compacta />
-                <p className="text-xs text-muted-foreground">Previsão de fim do estoque</p>
-                <p
-                  className={cn(
-                    "text-lg/6 font-semibold tabular-nums",
-                    dados.kpis.estoqueRestanteL <= 0 ? "text-error" : "text-foreground",
-                  )}
-                >
-                  {calcularPrevisaoEstoque(dados.kpis, dados.agora)}
-                </p>
-                <Progress
-                  value={percentualEstoque}
-                  aria-label="Percentual do estoque restante"
-                  className="[&_[data-slot=progress-indicator]]:transition-none [&_[data-slot=progress-track]]:h-1.5"
-                />
-                <p className="text-[11px] text-muted-foreground tabular-nums">
-                  {num(dados.kpis.estoqueRestanteL, 1)} de {num(dados.kpis.estoqueLitros)} L
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <BarrilMobile dados={dados} percentual={percentualEstoque} critico={estoqueCritico} />
+          <PodioMobile dados={dados.ranking} meuId={eu?.participante.id} />
 
           {/* No desktop, a previsão ocupa duas colunas na faixa de indicadores. */}
           <section
             aria-label="Ritmo, participantes e estoque"
-            className="order-3 hidden min-w-0 grid-cols-4 gap-3 md:grid lg:order-2 lg:grid-cols-5 xl:col-span-5"
+            className="order-2 hidden min-w-0 grid-cols-5 gap-3 lg:grid xl:col-span-5"
           >
             <Metrica
               titulo="Ritmo atual"
@@ -399,8 +343,7 @@ export default function Painel() {
             />
           </section>
 
-          {/* Corpo principal: no mobile vem logo após os 2 KPIs principais (order-2); no xl+ ocupa a área central */}
-          <div className="order-2 grid min-w-0 gap-3 lg:order-3 xl:col-span-7 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
+          <div className="order-4 grid min-w-0 gap-3 lg:order-3 xl:col-span-7 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
             <div className="grid min-w-0 content-start gap-3 xl:gap-4">
               <Grafico dados={dados} />
 
@@ -444,43 +387,17 @@ export default function Painel() {
             </Card>
           </div>
 
-          {/* Insights e Rankings com abas exclusivos de mobile/tablet (<lg) */}
-          <div className="order-4 space-y-3 lg:hidden">
-            <CardInsights dados={dados} headingId="insights-mobile" />
-
-            <Card role="region" aria-labelledby="rankings" className="min-w-0 border border-border ring-0">
+          <div className="order-5 min-w-0 space-y-3 lg:hidden">
+            <Card role="region" aria-labelledby="areas-mobile" className="min-w-0 border border-border ring-0">
               <CardHeader>
-                <h2 id="rankings" className="text-lg leading-6 font-semibold tracking-tight">
-                  Rankings
-                </h2>
+                <h2 id="areas-mobile" className="text-lg leading-6 font-semibold tracking-tight">Copos por área</h2>
               </CardHeader>
               <CardContent>
-                <Tabs defaultValue="pessoas" className="min-w-0 flex-col gap-3">
-                  <TabsList
-                    variant="segmented"
-                    aria-label="Tipo de ranking"
-                    className="grid h-auto w-full grid-cols-2"
-                  >
-                    <TabsTrigger value="pessoas" className="segmented-item min-h-11 text-sm">
-                      Pessoas
-                    </TabsTrigger>
-                    <TabsTrigger value="areas" className="segmented-item min-h-11 text-sm">
-                      Áreas
-                    </TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="pessoas" className="min-w-0">
-                    <RankingPessoas
-                      dados={dados.ranking}
-                      limite={LIMITE_RANKING_MOBILE}
-                      meuId={eu?.participante.id}
-                    />
-                  </TabsContent>
-                  <TabsContent value="areas" className="min-w-0">
-                    <RankingAreas dados={dados.areas} />
-                  </TabsContent>
-                </Tabs>
+                <RankingAreas dados={dados.areas} />
               </CardContent>
             </Card>
+            <IndicadoresMobile kpis={dados.kpis} />
+            <CardInsights dados={dados} headingId="insights-mobile" />
           </div>
         </div>
       ) : offline ? (
@@ -518,6 +435,174 @@ export default function Painel() {
 }
 
 const classeCardMetrica = "relative isolate min-h-24 min-w-0 justify-between gap-1 overflow-hidden border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:min-h-28 sm:[--card-spacing:--spacing(3.5)] xl:min-h-32";
+
+function BarrilMobile({ dados, percentual, critico }: { dados: Dashboard; percentual: number; critico: boolean }) {
+  const { kpis } = dados;
+  const esgotado = kpis.estoqueRestanteL <= 0;
+  const previsao = calcularPrevisaoEstoque(kpis, dados.agora);
+
+  return (
+    <Card role="region" aria-labelledby="estoque-mobile" className={cn(
+      "order-2 min-w-0 gap-0 border bg-gradient-to-br ring-0 [--card-spacing:--spacing(3)] lg:hidden",
+      critico ? "border-error/45 from-error/10 to-card" : "border-primary/35 from-primary/10 to-card",
+    )}>
+      <CardContent className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:gap-4">
+        <div
+          role="progressbar"
+          aria-label="Percentual do estoque restante"
+          aria-valuenow={Number(percentual.toFixed(1))}
+          aria-valuetext={`${num(kpis.estoqueRestanteL, 1)} de ${num(kpis.estoqueLitros)} litros`}
+          className="relative isolate h-[58px] w-[88px] overflow-hidden rounded-[26%/40%] border-2 border-[#87919f] bg-[#1a2029] shadow-[inset_0_3px_6px_#000a,0_4px_10px_#0004] sm:h-[68px] sm:w-[114px]"
+        >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/30" />
+          <div
+            aria-hidden="true"
+            className={cn(
+              "absolute inset-x-0 bottom-0 overflow-hidden transition-[height] duration-500 ease-out motion-reduce:transition-none",
+              critico ? "bg-gradient-to-t from-[#9a3525] to-[#f58857]" : "bg-gradient-to-t from-[#a34d13] via-[#d68517] to-[#ffc452]",
+            )}
+            style={{ height: `${percentual}%` }}
+          >
+            <div className="absolute inset-x-0 top-0 h-1 border-b border-white/40 bg-amber-100/80" />
+            <div className="absolute bottom-2 left-[38%] size-1 rounded-full border border-amber-100/60" />
+            <div className="absolute right-[35%] bottom-4 size-1.5 rounded-full border border-amber-100/55" />
+          </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-[17%] w-1.5 border-x border-[#bac5d2]/70 bg-gradient-to-b from-[#8b96a6] via-[#414d5c] to-[#707d8f] shadow-[1px_0_4px_#0008]" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-[17%] w-1.5 border-x border-[#bac5d2]/70 bg-gradient-to-b from-[#8b96a6] via-[#414d5c] to-[#707d8f] shadow-[-1px_0_4px_#0008]" />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <h2 id="estoque-mobile" className={cn("text-xs font-semibold", critico ? "text-error" : "text-primary")}>
+            {critico && !esgotado ? "Estoque baixo" : "Estoque de chopp"}
+          </h2>
+          <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground tabular-nums">
+            <strong className={cn("text-2xl/7 font-semibold tracking-tight text-foreground", esgotado && "text-error")}>
+              {num(kpis.estoqueRestanteL, 1)} L
+            </strong>
+            <span>de {num(kpis.estoqueLitros)} L</span>
+          </p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {kpis.fimPrevisto && !esgotado ? (
+              <>Fim previsto <time dateTime={kpis.fimPrevisto} className="font-medium text-foreground">{previsao}</time></>
+            ) : previsao}
+          </p>
+          {dados.ajustes.reservaLiberada && (
+            <p className="text-[11px] text-muted-foreground">Reserva de {RESERVA_LITROS} L liberada</p>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+const lugaresPodio = [
+  "col-start-2 border-primary/45 bg-gradient-to-t from-primary/20 to-primary/[0.04] pt-5",
+  "col-start-1 border-slate-300/25 bg-gradient-to-t from-slate-300/10 to-transparent pt-3",
+  "col-start-3 border-orange-400/25 bg-gradient-to-t from-orange-400/10 to-transparent pt-3",
+];
+
+function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: string }) {
+  const [expandido, setExpandido] = useState(false);
+  const pessoas = dados.filter((p) => p.copos > 0);
+  const minhaPosicao = pessoas.findIndex((p) => p.id === meuId) + 1;
+
+  return (
+    <Card role="region" aria-labelledby="podio-mobile" className="order-3 min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(3)] lg:hidden">
+      <CardHeader>
+        <h2 id="podio-mobile" className="text-base font-semibold tracking-tight">Pódio da festa</h2>
+      </CardHeader>
+      <CardContent className="space-y-2.5">
+        {pessoas.length ? (
+          <>
+            <ol className="grid grid-cols-3 items-end gap-2 pt-1">
+              {pessoas.slice(0, 3).map((pessoa, indice) => {
+                const souEu = pessoa.id === meuId;
+                const classe = cn(
+                  "row-start-1 min-w-0 rounded-xl border px-1.5 pb-2 text-center",
+                  lugaresPodio[indice],
+                );
+                const identidade = (
+                  <>
+                    <div className="relative mx-auto w-fit">
+                      {indice === 0 && (
+                        <span className="pointer-events-none absolute -top-4 left-1/2 z-10 -translate-x-1/2">
+                          <IconeLider className="size-7" />
+                        </span>
+                      )}
+                      <Retrato src={pessoa.selfie ?? pessoa.foto} nome={pessoa.nome}
+                        className={cn(
+                          "size-11 border border-white/35 sm:size-14",
+                          indice === 0 && "size-14 border-primary/80 sm:size-17",
+                        )}
+                      />
+                      <span className="absolute right-0 -bottom-1 rounded-full bg-background">
+                        <MedalhaPosicao posicao={indice + 1} />
+                      </span>
+                    </div>
+                    <span className="sr-only">{indice + 1}º lugar. </span>
+                    <p className="mt-2 line-clamp-2 min-h-8 wrap-anywhere text-xs/4 font-semibold sm:text-sm/4">{pessoa.nome}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      <strong className="font-semibold text-foreground">{num(pessoa.copos)}</strong>{" "}
+                      {pessoa.copos === 1 ? "copo" : "copos"}
+                    </p>
+                    {souEu && <p className="text-[11px] font-medium text-primary">Você</p>}
+                  </>
+                );
+                return (
+                  <li key={pessoa.id} className={classe}>
+                    {pessoa.selfie ? (
+                      <Link href={`/linha-do-tempo#participante-${pessoa.id}`}
+                        className="block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                        {identidade}
+                      </Link>
+                    ) : identidade}
+                  </li>
+                );
+              })}
+            </ol>
+            {minhaPosicao > 3 && (
+              <p className="rounded-lg border border-primary/25 bg-primary/[0.07] px-2.5 py-1.5 text-xs tabular-nums">
+                Você está em <strong className="text-primary">{num(minhaPosicao)}º lugar</strong>
+              </p>
+            )}
+            {pessoas.length > 3 && (
+              <>
+                <Button type="button" size="touch" variant="ghost" className="w-full"
+                  aria-expanded={expandido} aria-controls="ranking-mobile-restante" onClick={() => setExpandido(!expandido)}>
+                  {expandido ? "Recolher ranking" : "Ver ranking completo"}
+                </Button>
+                <div id="ranking-mobile-restante" hidden={!expandido}>
+                  {expandido && <RankingPessoas dados={pessoas} inicio={3} limite={pessoas.length} meuId={meuId} />}
+                </div>
+              </>
+            )}
+          </>
+        ) : <p className="text-sm text-muted-foreground">O pódio aparece após o primeiro registro.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function IndicadoresMobile({ kpis }: { kpis: Dashboard["kpis"] }) {
+  const indicadores = [
+    { titulo: "Ritmo atual", valor: num(kpis.ritmoHora), detalhe: "copos/h", icone: <IconeRitmo /> },
+    { titulo: "Média por bebedor", valor: num(kpis.mediaPorPessoa, 1), detalhe: "copos", icone: <IconeMedia /> },
+    { titulo: "Participantes", valor: num(kpis.participantes), detalhe: `${num(kpis.ativos)} ${kpis.ativos === 1 ? "ativo" : "ativos"} na hora`, icone: <IconeParticipantes /> },
+  ];
+  return (
+    <Card role="region" aria-label="Outros indicadores" className="border border-border ring-0 [--card-spacing:--spacing(3)]">
+      <CardContent className="grid grid-cols-3 gap-2">
+        {indicadores.map(({ titulo, valor, detalhe, icone }) => (
+          <div key={titulo} className="relative isolate min-w-0 overflow-hidden">
+            <IlustracaoMetrica icone={icone} compacta />
+            <p className="min-h-8 text-xs text-muted-foreground">{titulo}</p>
+            <p className="text-xl/7 font-semibold tabular-nums">{valor}</p>
+            <p className="text-[11px] text-muted-foreground">{detalhe}</p>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 function IlustracaoMetrica({ icone, compacta = false }: { icone: ReactNode; compacta?: boolean }) {
   return (
@@ -816,21 +901,24 @@ function CardInsights({ dados, headingId }: { dados: Dashboard; headingId: strin
 
 function RankingPessoas({
   dados,
+  inicio = 0,
   limite = LIMITE_RANKING_MOBILE,
   meuId,
 }: {
   dados: Dashboard["ranking"];
+  inicio?: number;
   limite?: number;
   meuId?: string | null;
 }) {
   const [expandido, setExpandido] = useState(false);
-  const pessoas = dados.filter((pessoa) => pessoa.copos > 0);
+  const pessoas = dados.filter((pessoa) => pessoa.copos > 0).slice(inicio);
   if (!pessoas.length) return <Vazio>Nenhum participante registrou copos ainda.</Vazio>;
 
   return (
     <>
-      <ol className="space-y-1.5">
-        {(expandido ? pessoas : pessoas.slice(0, limite)).map((pessoa, posicao) => {
+      <ol start={inicio + 1} className="space-y-1.5">
+        {(expandido ? pessoas : pessoas.slice(0, limite)).map((pessoa, indice) => {
+          const posicao = indice + inicio;
           const podio = posicao < 3;
           const souEu = Boolean(meuId && meuId === pessoa.id);
           const identidade = (
@@ -943,9 +1031,9 @@ function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
   );
 }
 
-function Retrato({ src, nome }: { src: string | null; nome: string }) {
+function Retrato({ src, nome, className }: { src: string | null; nome: string; className?: string }) {
   return (
-    <Avatar aria-hidden="true" className="size-8 shrink-0">
+    <Avatar aria-hidden="true" className={cn("size-8 shrink-0", className)}>
       {src && <AvatarImage src={src} alt="" loading="lazy" />}
       <AvatarFallback className="bg-secondary text-xs font-medium text-foreground">
         {nome

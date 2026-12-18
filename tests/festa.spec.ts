@@ -43,12 +43,12 @@ test("convite, estimativa no celular e recuperação em outro aparelho", async (
   const outro = await browser.newPage({ baseURL });
   try {
     await outro.goto(convite);
+    await outro.getByRole("button", { name: "Já tenho cadastro" }).click();
+    await expect(outro.getByRole("heading", { name: "Recuperar perfil" })).toBeVisible();
+    await expect(outro.getByRole("checkbox")).toHaveCount(0);
     await outro.getByRole("textbox", { name: "Seu nome", exact: true }).fill("Ana Teste");
     await outro.getByRole("combobox").fill("Qualidade");
     await outro.getByRole("option", { name: /Qualidade/ }).click();
-    await outro.getByRole("checkbox", { name: "Aceito a exibição das minhas fotos" }).click();
-    await outro.getByRole("button", { name: "Entrar na dinâmica" }).click();
-    await expect(outro.getByText("Cadastro já encontrado")).toBeVisible();
     await outro.getByLabel("Código de recuperação").fill("ERRADO");
     await outro.getByRole("button", { name: "Recuperar meu perfil" }).click();
     await expect(outro.getByText("Código de recuperação incorreto.")).toBeVisible();
@@ -80,6 +80,40 @@ test("convite, estimativa no celular e recuperação em outro aparelho", async (
   await expect(page.getByLabel("Estoque inicial (L)")).toHaveValue("50");
   await page.getByRole("button", { name: "Liberar 30 L" }).click();
   await expect(page.getByText("Reserva liberada · 80 L no total")).toBeVisible();
+});
+
+test("sessão admin permite moderar recados sem precisar participar da festa", async ({ page, request }) => {
+  await request.get(convite);
+  const { token } = await (await request.post("/api/participantes", {
+    data: { nome: "Pessoa do Feed", area: "Dados" },
+  })).json();
+  const headers = { "x-token": token };
+  const { mensagem } = await (await request.post("/api/feed/mensagens", {
+    headers, data: { texto: "Recado de moderação" },
+  })).json();
+  expect((await page.request.post("/api/admin", { data: { acao: "apagarMensagem", id: mensagem.id } })).status()).toBe(401);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Acesso da organização" }).click();
+  await page.getByLabel("Senha de administração").fill("senha-errada");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page.getByText("Senha incorreta.")).toBeVisible();
+  await page.getByLabel("Senha de administração").fill("admin-e2e");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page.getByText("Recado de moderação")).toBeVisible();
+  const cookie = (await page.context().cookies()).find((c) => c.name === "chopp_bi_admin");
+  expect(cookie?.httpOnly).toBe(true);
+  expect(await page.evaluate(() => sessionStorage.getItem("dashboard-alcoolico:admin"))).toBeNull();
+  await page.reload();
+  await page.getByRole("button", { name: /Apagar recado de Pessoa do Feed/ }).click();
+  const dialogo = page.getByRole("alertdialog", { name: "Apagar esta mensagem?" });
+  await dialogo.getByRole("button", { name: "Apagar", exact: true }).click();
+  await expect(page.getByText("Mensagem removida do feed.")).toBeVisible();
+  const feed = await (await request.get("/api/feed", { headers })).json();
+  expect(feed.itens).toHaveLength(0);
+  await page.getByRole("button", { name: "Sair da administração" }).click();
+  await expect(page.getByLabel("Senha de administração")).toBeVisible();
+  expect((await page.request.post("/api/admin", { data: { acao: "listar" } })).status()).toBe(401);
 });
 
 test("a mesma selfie retorna o mesmo registro, bloqueia duplicatas e mantém o volume salvo", async ({ request, playwright, baseURL }) => {

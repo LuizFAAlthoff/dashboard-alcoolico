@@ -21,13 +21,13 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 
 | Rota | O que faz |
 | --- | --- |
-| `/` | Cadastro rápido por nome e área e aceite do aviso sobre exibição das fotos. Fica salvo no navegador. Para retomar o mesmo perfil em outro aparelho, use o código disponível em **Meu perfil**. Suporta `?destino=/copo` para abrir a captura após entrar. |
-| `/dashboard` | Faixa “Sua posição” no desktop, 6 KPIs (copos, litros, ritmo, média por bebedor, participantes e previsão de estoque), gráfico acumulado, **Insights gerados por IA\*** (`dados.destaques`) e rankings com medalhas top-3 e selfies reais. Inclui **Modo telão** no desktop e barra fixa no rodapé mobile com o botão principal **Registrar copo** no centro. |
+| `/` | Cadastro rápido por nome e área e aceite do aviso sobre as fotos. Para retomar um perfil em outro aparelho, selecione **Já tenho cadastro** e informe seu nome, equipe e código. O código fica em **Meu perfil → Código de recuperação** no aparelho em que a sessão já está ativa. Suporta `?destino=/copo` para abrir a captura após entrar. |
+| `/dashboard` | No mobile, os totais de copos e litros aparecem antes do barril de estoque, do pódio com selfies, do gráfico acumulado e do ranking por área. No desktop, a previsão de estoque ganha duas colunas e o painel tem **Modo telão**. O botão **Registrar copo** fica no centro do rodapé mobile. |
 | `/feed` | Feed ao vivo da festa com selfies, registros, legenda opcional, 6 emoticons customizados de chopp (Saúde!, Trincando, Embalado, Lenda, Kkkk, Mais uma!) em linha compacta, composer de mensagens no topo e comentários em cada copo. |
 | `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
 | `/linha-do-tempo` | Tela **Evolução**: selfies por participante, com número do copo e horário. As fotos podem ser ampliadas. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
 | `/perfil` | Resumo pessoal, edição de nome, equipe e foto do perfil, compartilhamento do convite, código de recuperação e carrossel das suas selfies. Ao mudar de equipe, os copos da pessoa passam a contar para a nova equipe. |
-| `/admin` | Ajustes de volume e estoque, consulta de registros e exclusão de um copo ou de todos os dados, com confirmação. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. A mesma ação só acrescenta a reserva uma vez. |
+| `/admin` | Acesso da organização por senha, com sessão de oito horas. Permite copiar o convite, atualizar as listas, excluir copos, recados e comentários e ajustar o estoque. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
 
 Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
 
@@ -49,7 +49,7 @@ A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão,
 1. Importe ou abra o projeto `dashboard-alcoolico` no time `LuluDev`, com o framework Next.js.
 2. Conecte um Postgres no Neon e disponibilize `DATABASE_URL` ou `POSTGRES_URL`. As tabelas são criadas no primeiro acesso.
 3. Conecte um Vercel Blob privado para as selfies. O app aceita `BLOB_READ_WRITE_TOKEN` ou a configuração de OIDC do projeto com `BLOB_STORE_ID`. [Vercel Blob privado](https://vercel.com/docs/vercel-blob/private-storage) · [Autenticação do SDK](https://vercel.com/docs/vercel-blob/using-blob-sdk#authentication)
-4. Defina `ADMIN_KEY` no ambiente de produção e faça um novo deploy depois de mudar as variáveis. Sem essa chave, as operações de administração ficam desativadas em produção, inclusive ao executar localmente com `npm start`. [Variáveis de ambiente da Vercel](https://vercel.com/docs/environment-variables)
+4. Gere uma senha aleatória no gerenciador de senhas da organização e configure-a como `ADMIN_KEY` em **Production**, seguida de um novo deploy. Use essa senha em `/admin`. Sem a variável, o admin fica desativado em produção. [Variáveis de ambiente da Vercel](https://vercel.com/docs/environment-variables)
 5. Configure `EVENT_INVITE_KEY` com uma chave aleatória e guarde-a junto às credenciais do evento. Compartilhe `https://seu-dominio/api/evento?convite=CHAVE` no grupo. No navegador do telão, abra o mesmo convite com `&destino=/dashboard` e selecione **Modo telão**. O QR leva os participantes direto ao fluxo de registro e pode ser ampliado. O convite fica salvo por sete dias no navegador. Quando a chave está ausente, o acesso ao evento é aberto.
 6. Abra `/api/saude` e confira `banco`, `bancoConfigurado`, `bancoOk`, `fotos`, `fotosConfiguradas` e `adminAtivo`. Teste convite e envio de selfie no endereço publicado. Em um banco já usado, confira o estoque inicial no admin, pois os ajustes salvos prevalecem sobre o padrão.
 
