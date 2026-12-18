@@ -2,7 +2,7 @@ import { codigoRecuperacao } from "@/lib/acesso-evento";
 import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
 import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
-import { calcularDashboard, chaveArea } from "@/lib/stats";
+import { calcularDashboard, chaveArea, selfiePublica } from "@/lib/stats";
 import type { Participante } from "@/lib/types";
 
 async function responderPerfil(eu: Participante, codigo?: string) {
@@ -29,7 +29,7 @@ async function responderPerfil(eu: Participante, codigo?: string) {
       posicaoArea,
       totalAreas: areasComCopos.length,
       ultimoCopo: meus.at(-1)?.criadoEm ?? null,
-      fotos: meus.filter((c) => c.foto).slice(-6).map((c) => `/api/fotos/${c.foto}`),
+      fotos: meus.map(selfiePublica).filter((foto): foto is string => foto !== null).slice(-6),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

@@ -22,6 +22,7 @@ import type {
  * caso contrário grava num arquivo JSON local em .data/ (bom para desenvolvimento).
  */
 type EdicaoPerfil = Pick<Participante, "nome" | "area" | "fotoPerfil">;
+type CorrecaoCopo = { volumeMl?: number; fotoOculta?: boolean };
 type ResultadoEdicao = "conflito" | "ausente" | { participante: Participante; fotoAnterior: string | null };
 
 interface Banco {
@@ -35,6 +36,8 @@ interface Banco {
   registrarLiderPush(somenteInicializar?: boolean): Promise<boolean>;
   ultimoCopo(participanteId: string): Promise<Copo | null>;
   copoPorId(id: string): Promise<Copo | null>;
+  corrigirCopo(id: string, correcao: CorrecaoCopo): Promise<Copo | null>;
+  selfieOculta(chave: string): Promise<boolean>;
   registrarCopo(copo: Pick<Copo, "id" | "participanteId" | "foto" | "legenda" | "volumeMl">): Promise<Copo | null>;
   tudo(): Promise<{ participantes: Participante[]; copos: Copo[] }>;
   listarFeed(): Promise<{
@@ -90,6 +93,8 @@ function bancoPostgres(url: string): Banco {
       )`;
       await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS legenda TEXT`;
       await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS volume_ml DOUBLE PRECISION`;
+      await sql`ALTER TABLE copos ADD COLUMN IF NOT EXISTS foto_oculta BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`CREATE INDEX IF NOT EXISTS copos_selfie_oculta ON copos(foto) WHERE foto_oculta`;
       await sql`CREATE INDEX IF NOT EXISTS copos_participante ON copos(participante_id, criado_em)`;
       await sql`CREATE TABLE IF NOT EXISTS mensagens_feed (
         id TEXT PRIMARY KEY,
@@ -126,6 +131,7 @@ function bancoPostgres(url: string): Banco {
     id: string;
     participante_id: string;
     foto: string | null;
+    foto_oculta: boolean;
     legenda?: string | null;
     volume_ml?: number | null;
     criado_em: string | Date;
@@ -153,6 +159,7 @@ function bancoPostgres(url: string): Banco {
     id: r.id,
     participanteId: r.participante_id,
     foto: r.foto,
+    fotoOculta: r.foto_oculta,
     legenda: r.legenda ?? null,
     volumeMl: r.volume_ml ?? null,
     criadoEm: iso(r.criado_em),
@@ -265,6 +272,19 @@ function bancoPostgres(url: string): Banco {
       await migrar();
       const rows = (await sql`SELECT * FROM copos WHERE id = ${id}`) as LinhaC[];
       return rows[0] ? toC(rows[0]) : null;
+    },
+    async corrigirCopo(id, { volumeMl, fotoOculta }) {
+      await migrar();
+      const rows = (await sql`UPDATE copos
+        SET volume_ml = COALESCE(${volumeMl ?? null}::double precision, volume_ml),
+            foto_oculta = foto IS NOT NULL AND COALESCE(${fotoOculta ?? null}::boolean, foto_oculta)
+        WHERE id = ${id} RETURNING *`) as LinhaC[];
+      return rows[0] ? toC(rows[0]) : null;
+    },
+    async selfieOculta(chave) {
+      await migrar();
+      const rows = await sql`SELECT 1 FROM copos WHERE foto = ${chave} AND foto_oculta LIMIT 1`;
+      return rows.length > 0;
     },
     async registrarCopo({ id, participanteId, foto, legenda = null, volumeMl = null }) {
       await migrar();
@@ -527,6 +547,17 @@ function bancoLocal(): Banco {
     }),
     async copoPorId(id) {
       return (await ler()).copos.find((c) => c.id === id) ?? null;
+    },
+    corrigirCopo: (id, { volumeMl, fotoOculta }) =>
+      alterar((d) => {
+        const copo = d.copos.find((c) => c.id === id);
+        if (!copo) return null;
+        if (volumeMl !== undefined) copo.volumeMl = volumeMl;
+        if (fotoOculta !== undefined && copo.foto) copo.fotoOculta = fotoOculta;
+        return copo;
+      }),
+    async selfieOculta(chave) {
+      return (await ler()).copos.some((c) => c.foto === chave && c.fotoOculta);
     },
     registrarCopo: (dados) =>
       alterar((d) => {

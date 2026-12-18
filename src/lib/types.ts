@@ -18,6 +18,7 @@ export type Copo = {
   id: string;
   participanteId: string;
   foto: string | null; // chave da foto (servida por /api/fotos/<chave>)
+  fotoOculta?: boolean;
   legenda?: string | null;
   volumeMl?: number | null;
   criadoEm: string; // ISO

@@ -116,6 +116,106 @@ test("sessão admin permite moderar recados sem precisar participar da festa", a
   expect((await page.request.post("/api/admin", { data: { acao: "listar" } })).status()).toBe(401);
 });
 
+test("admin corrige volume e visibilidade da selfie e a previsão espera amostra suficiente", async ({ page, request }) => {
+  await request.get(convite);
+  const painel = async () => (await request.get("/api/dashboard")).json();
+  const registrar = async (numero: number) => {
+    const { token } = await (await request.post("/api/participantes", {
+      data: { nome: `Pessoa ${numero}`, area: "Dados" },
+    })).json();
+    const resposta = await request.post("/api/copos", {
+      headers: { "x-token": token },
+      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) } },
+    });
+    expect(resposta.ok()).toBeTruthy();
+    const { copo } = await resposta.json();
+    return { token, copo };
+  };
+
+  const primeiro = await registrar(1);
+  const foto = `/api/fotos/${primeiro.copo.foto}`;
+  for (const numero of [2, 3, 4]) await registrar(numero);
+  expect((await painel()).kpis).toMatchObject({ registrosNaJanela: 4, fimPrevisto: null });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(convite);
+  await page.goto("/dashboard");
+  const estoqueMobile = page.getByRole("region", { name: "Estoque de chopp", exact: true });
+  await expect(estoqueMobile.getByText("Calculando o ritmo")).toBeVisible();
+  await expect(estoqueMobile.getByText("4 de 5 registros em 60 min")).toBeVisible();
+  await registrar(5);
+  const comPrevisao = (await painel()).kpis;
+  expect(comPrevisao.registrosNaJanela).toBe(5);
+  expect(comPrevisao.fimPrevisto).toBeTruthy();
+
+  expect((await request.post("/api/admin", {
+    data: { acao: "corrigirCopo", id: primeiro.copo.id, volumeMl: 450 },
+  })).status()).toBe(401);
+  await page.goto("/admin");
+  await page.getByLabel("Senha de administração").fill("admin-e2e");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  const corrigir = page.getByRole("button", { name: "Corrigir copo de Pessoa 1 (Dados)", exact: true });
+  await corrigir.click();
+  const dialogo = page.getByRole("dialog", { name: "Corrigir registro" });
+  await dialogo.getByLabel("Volume deste copo (ml)").fill("450");
+  await dialogo.getByRole("checkbox", { name: "Ocultar selfie no painel, feed e evolução" }).click();
+  await dialogo.getByRole("button", { name: "Salvar correção" }).click();
+  await expect(page.getByText("Registro corrigido.")).toBeVisible();
+  await expect(page.getByText("Selfie oculta")).toBeVisible();
+  const depois = await painel();
+  expect(depois.kpis.copos).toBe(5);
+  expect(depois.kpis.litros).toBeCloseTo(1.65);
+  expect(depois.kpis.estoqueRestanteL).toBeCloseTo(48.35);
+  expect(Date.parse(depois.kpis.fimPrevisto)).toBeLessThan(Date.parse(comPrevisao.fimPrevisto));
+  expect(depois.ranking.find((p: { id: string }) => p.id === primeiro.copo.participanteId).selfie).toBeNull();
+  const feed = await (await request.get("/api/feed")).json();
+  expect(feed.itens.find((item: { id: string }) => item.id === primeiro.copo.id)).toMatchObject({ foto: null, avatar: null });
+  const evolucao = await (await request.get("/api/linha-do-tempo")).json();
+  expect(evolucao.some((p: { id: string }) => p.id === primeiro.copo.participanteId)).toBe(false);
+  const perfil = await (await request.get("/api/eu", { headers: { "x-token": primeiro.token } })).json();
+  expect(perfil).toMatchObject({ copos: 1, fotos: [] });
+  expect((await request.get(foto)).status()).toBe(404);
+  expect((await page.request.get(foto)).status()).toBe(200);
+
+  await corrigir.click();
+  await expect(dialogo.getByLabel("Volume deste copo (ml)")).toHaveValue("450");
+  await dialogo.getByRole("checkbox", { name: "Ocultar selfie no painel, feed e evolução" }).click();
+  await dialogo.getByRole("button", { name: "Salvar correção" }).click();
+  await expect(page.getByText("Registro corrigido.")).toBeVisible();
+  expect((await request.get(foto)).status()).toBe(200);
+});
+
+test("previsão usa o horário de Brasília e compara o estoque com o fim da festa", async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, timezoneId: "America/Los_Angeles", viewport: { width: 390, height: 844 } });
+  let esgotamento = "2026-12-20T21:00:00Z";
+  try {
+    await page.route("**/api/dashboard", async (route) => {
+      const resposta = await route.fetch();
+      const dados = await resposta.json();
+      await route.fulfill({
+        json: {
+          ...dados,
+          agora: "2026-12-20T18:00:00Z",
+          kpis: { ...dados.kpis, estoqueRestanteL: 20, registrosNaJanela: 5, fimPrevisto: esgotamento },
+        },
+      });
+    });
+    await page.goto(convite);
+    await page.goto("/dashboard");
+    await expect(page.getByText(/20\/12 · 11h30–18h · Brasília/)).toBeVisible();
+    const estoqueMobile = page.getByRole("region", { name: "Estoque de chopp", exact: true });
+    await expect(estoqueMobile.getByText("Deve durar até as 18h")).toBeVisible();
+
+    esgotamento = "2026-12-20T19:30:00Z";
+    await page.reload();
+    await expect(estoqueMobile.getByText(/Fim previsto 16:30/)).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const estoqueDesktop = page.getByRole("region", { name: "Previsão de fim do estoque", exact: true });
+    await expect(estoqueDesktop.getByText("16:30", { exact: true })).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
 test("a mesma selfie retorna o mesmo registro, bloqueia duplicatas e mantém o volume salvo", async ({ request, playwright, baseURL }) => {
   const visitante = await playwright.request.newContext({ baseURL });
   try {

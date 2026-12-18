@@ -23,7 +23,11 @@ async function confirmar(copo: Copo) {
   const [{ participantes, copos }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
   const painel = calcularDashboard(participantes, copos, ajustes);
   const idx = painel.ranking.findIndex((r) => r.id === copo.participanteId);
-  return Response.json({ copo, total: painel.ranking[idx]?.copos ?? 0, posicao: idx >= 0 ? idx + 1 : null });
+  return Response.json({
+    copo: { ...copo, foto: copo.fotoOculta ? null : copo.foto },
+    total: painel.ranking[idx]?.copos ?? 0,
+    posicao: idx >= 0 ? idx + 1 : null,
+  });
 }
 
 async function descartarFoto(chave: string) {
