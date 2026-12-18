@@ -285,6 +285,7 @@ test("encerrar a festa libera a retrospectiva, congela os registros e define o d
   await page.goto(convite);
   const req = page.request;
   expect((await req.get("/api/retrospectiva")).status()).toBe(409);
+  expect((await req.get("/api/retrospectiva?previa=1")).status()).toBe(401);
 
   const fotos = await Promise.all(["Pessoa do começo", "Pessoa da festa", "Foto moderada"].map(async (nome) => {
     const cadastro = await req.post("/api/participantes", { data: { nome, area: "BI" } });
@@ -309,6 +310,20 @@ test("encerrar a festa libera a retrospectiva, congela os registros e define o d
   await page.goto("/admin");
   await page.getByLabel("Senha de administração").fill("admin-e2e");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("link", { name: "Ver prévia", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/retrospectiva$/);
+  await expect(page.getByText("Prévia administrativa", { exact: true })).toBeVisible();
+  const previa = await req.get("/api/retrospectiva?previa=1");
+  expect(previa.headers()["cache-control"]).toBe("no-store");
+  const previaDados = await previa.json();
+  expect(previaDados.encerradaEm).toBeNull();
+  expect(previaDados.fotos.map((foto: { id: string }) => foto.id)).toEqual(enviadas.slice(0, 2).map(({ id }) => id));
+  await page.getByRole("button", { name: "Próximo slide" }).click();
+  await expect(page.getByRole("img", { name: "Selfie de Pessoa do começo" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Selfie de Foto moderada" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect((await req.get("/api/retrospectiva")).status()).toBe(409);
+  await page.getByRole("link", { name: "Administração", exact: true }).click();
   await page.getByRole("button", { name: "Encerrar festa" }).click();
   const dialogo = page.getByRole("alertdialog", { name: "Encerrar a festa?" });
   const encerrar = dialogo.getByRole("button", { name: "Encerrar festa" });
