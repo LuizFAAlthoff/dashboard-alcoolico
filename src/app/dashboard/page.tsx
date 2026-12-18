@@ -212,19 +212,12 @@ export default function Painel() {
         modoTelao && "pb-6",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <LogoChoppBi className="size-10 shrink-0 sm:size-11" />
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <LogoChoppBi className="size-8 shrink-0 sm:size-10" />
           <div className="min-w-0">
-            <h1 className="text-[clamp(1.25rem,4vw,1.75rem)] leading-tight font-bold tracking-tight">CHOPP BI</h1>
-            <p className="text-xs leading-5 text-muted-foreground sm:text-sm">
-              {diaBrasilia.format(inicioFesta)} ·{" "}
-              <time dateTime={HORARIO_FESTA.inicio}>{rotuloHorario(inicioFesta)}</time>
-              {"–"}<time dateTime={HORARIO_FESTA.fim}>{rotuloHorario(fimFesta)}</time> · Brasília
-            </p>
-            <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground sm:text-sm">
-              <span className="hidden 2xl:inline">Business Intelligence aplicado à confraternização</span>
-              <span className="hidden 2xl:inline" aria-hidden="true">·</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 text-xs text-muted-foreground sm:text-sm">
+              <h1 className="text-lg/6 font-bold tracking-tight text-foreground sm:text-2xl/7">CHOPP BI</h1>
               <span
                 role="status"
                 className={cn(
@@ -236,15 +229,20 @@ export default function Painel() {
                 {semConvite ? "Acesso pelo convite" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
               </span>
               {dados && (
-                <time className="tabular-nums" dateTime={dados.agora}>
+                <time className="hidden tabular-nums 2xl:inline" dateTime={dados.agora}>
                   Atualizado às {hora(dados.agora)}
                 </time>
               )}
             </div>
+            <p className="text-xs leading-4 text-muted-foreground sm:text-sm">
+              {diaBrasilia.format(inicioFesta)} ·{" "}
+              <time dateTime={HORARIO_FESTA.inicio}>{rotuloHorario(inicioFesta)}</time>
+              {"–"}<time dateTime={HORARIO_FESTA.fim}>{rotuloHorario(fimFesta)}</time>
+            </p>
           </div>
         </div>
 
-        <div className="flex w-full flex-wrap items-center justify-between gap-2 lg:w-auto lg:justify-end lg:gap-3">
+        <div className="hidden flex-wrap items-center justify-end gap-3 lg:flex">
           {!modoTelao && <NavegacaoEvento atual="painel" />}
           {modoTelao && dados && (
             <div className="flex items-center gap-2">

@@ -19,7 +19,7 @@ test("convite, estimativa no celular e recuperação em outro aparelho", async (
   await page.getByRole("combobox").fill("Qualidade");
   await page.getByRole("option", { name: /Qualidade/ }).click();
   await page.getByRole("checkbox", { name: "Aceito a exibição das minhas fotos" }).click();
-  await page.getByRole("button", { name: "Entrar na dinâmica" }).click();
+  await page.getByRole("button", { name: "Entrar na festa" }).click();
   await expect(page).toHaveURL(/\/copo$/);
   await page.locator('input[capture="user"]').setInputFiles(selfie);
   await expect(page.getByRole("radio", { name: /Normal.*300 ml/ })).toBeChecked();
@@ -42,10 +42,15 @@ test("convite, estimativa no celular e recuperação em outro aparelho", async (
 
   const outro = await browser.newPage({ baseURL });
   try {
+    await outro.setViewportSize({ width: 320, height: 680 });
     await outro.goto(convite);
-    await outro.getByRole("button", { name: "Já tenho cadastro" }).click();
+    await outro.getByRole("button", { name: "Recuperar perfil", exact: true }).click();
     await expect(outro.getByRole("heading", { name: "Recuperar perfil" })).toBeVisible();
     await expect(outro.getByRole("checkbox")).toHaveCount(0);
+    expect(await outro.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await outro.getByRole("button", { name: "Voltar ao cadastro" }).click();
+    await expect(outro.getByRole("heading", { name: "Entrar na festa" })).toBeVisible();
+    await outro.getByRole("button", { name: "Recuperar perfil", exact: true }).click();
     await outro.getByRole("textbox", { name: "Seu nome", exact: true }).fill("Ana Teste");
     await outro.getByRole("combobox").fill("Qualidade");
     await outro.getByRole("option", { name: /Qualidade/ }).click();
@@ -116,6 +121,67 @@ test("sessão admin permite moderar recados sem precisar participar da festa", a
   expect((await page.request.post("/api/admin", { data: { acao: "listar" } })).status()).toBe(401);
 });
 
+test("admin exclui um perfil de teste e zera registros mantendo os demais acessos", async ({ page, request }) => {
+  await request.get(convite);
+  async function cadastrar(nome: string) {
+    const { token } = await (await request.post("/api/participantes", { data: { nome, area: "Dados" } })).json();
+    const headers = { "x-token": token };
+    const resposta = await request.post("/api/copos", {
+      headers,
+      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) } },
+    });
+    expect(resposta.ok()).toBeTruthy();
+    const { copo } = await resposta.json();
+    return { headers, foto: `/api/fotos/${copo.foto}` };
+  }
+  const teste = await cadastrar("Conta de teste");
+  const real = await cadastrar("Pessoa da festa");
+  const fotoPerfil = await request.patch("/api/eu", {
+    headers: real.headers,
+    multipart: {
+      nome: "Pessoa da festa", area: "Dados",
+      foto: { name: "perfil.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) },
+    },
+  });
+  expect(fotoPerfil.ok()).toBeTruthy();
+  const { participante } = await fotoPerfil.json();
+  const { codigo } = await (await request.get("/api/eu?recuperacao=1", { headers: real.headers })).json();
+  expect((await request.post("/api/feed/mensagens", { headers: real.headers, data: { texto: "Preparando a festa" } })).ok()).toBeTruthy();
+  expect((await request.post("/api/admin", { headers: admin, data: { acao: "liberarReserva" } })).ok()).toBeTruthy();
+  expect((await request.post("/api/admin", { headers: admin, data: { acao: "zerarRegistros" } })).status()).toBe(400);
+
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/admin");
+  await page.getByLabel("Senha de administração").fill("admin-e2e");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByText("Perfis cadastrados (2)", { exact: true }).click();
+  await page.getByRole("button", { name: "Excluir perfil de Conta de teste (Dados)" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Apagar", exact: true }).click();
+  await expect(page.getByText("Perfil de Conta de teste excluído.")).toBeVisible();
+  expect((await request.get("/api/eu", { headers: teste.headers })).status()).toBe(404);
+  expect((await request.get(teste.foto)).status()).toBe(404);
+  expect((await request.get(real.foto)).ok()).toBeTruthy();
+
+  await page.getByRole("button", { name: "Zerar registros", exact: true }).click();
+  const dialogo = page.getByRole("alertdialog", { name: "Zerar os registros?" });
+  const zerar = dialogo.getByRole("button", { name: "Zerar", exact: true });
+  await expect(zerar).toBeDisabled();
+  await dialogo.getByLabel("Digite ZERAR REGISTROS para confirmar").fill("ZERAR REGISTROS");
+  await zerar.click();
+  await expect(page.getByText("Registros zerados. Os perfis continuam ativos.")).toBeVisible();
+  await expect(page.getByText("Perfis cadastrados (1)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Liberar 30 L" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect((await (await request.get("/api/eu", { headers: real.headers })).json()).copos).toBe(0);
+  expect((await (await request.get("/api/feed", { headers: real.headers })).json()).itens).toHaveLength(0);
+  expect((await request.get(real.foto)).status()).toBe(404);
+  expect((await request.get(participante.fotoPerfil)).ok()).toBeTruthy();
+  const recuperado = await request.post("/api/participantes", {
+    data: { acao: "recuperar", nome: "Pessoa da festa", area: "Dados", codigo },
+  });
+  expect((await recuperado.json()).token).toBe(real.headers["x-token"]);
+});
+
 test("admin corrige volume e visibilidade da selfie e a previsão espera amostra suficiente", async ({ page, request }) => {
   await request.get(convite);
   const painel = async () => (await request.get("/api/dashboard")).json();
@@ -184,7 +250,7 @@ test("admin corrige volume e visibilidade da selfie e a previsão espera amostra
   expect((await request.get(foto)).status()).toBe(200);
 });
 
-test("previsão usa o horário de Brasília e compara o estoque com o fim da festa", async ({ browser, baseURL }) => {
+test("previsão usa o horário da festa e compara o estoque com o encerramento", async ({ browser, baseURL }) => {
   const page = await browser.newPage({ baseURL, timezoneId: "America/Los_Angeles", viewport: { width: 390, height: 844 } });
   let esgotamento = "2026-12-20T21:00:00Z";
   try {
@@ -201,7 +267,9 @@ test("previsão usa o horário de Brasília e compara o estoque com o fim da fes
     });
     await page.goto(convite);
     await page.goto("/dashboard");
-    await expect(page.getByText(/20\/12 · 11h30–18h · Brasília/)).toBeVisible();
+    await expect(page.getByText("20/12 · 11h30–18h", { exact: true })).toBeVisible();
+    const cabecalho = await page.locator("main > header").boundingBox();
+    expect(cabecalho?.height).toBeLessThanOrEqual(52);
     const estoqueMobile = page.getByRole("region", { name: "Estoque de chopp", exact: true });
     await expect(estoqueMobile.getByText("Deve durar até as 18h")).toBeVisible();
 

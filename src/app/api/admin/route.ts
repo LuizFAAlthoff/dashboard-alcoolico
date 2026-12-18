@@ -13,7 +13,8 @@ async function listar() {
   return NextResponse.json({
     ajustes,
     participantes: participantes.length,
-    convite: caminhoConvite("/copo"),
+    perfis: participantes.map(({ id, nome, area }) => ({ id, nome, area })),
+    convite: chaveEvento() ? caminhoConvite("/copo") : "/",
     painel: chaveEvento() ? caminhoConvite("/dashboard") : "/dashboard",
     copos: copos.slice().reverse().map((c) => ({
       ...c, nome: nomes.get(c.participanteId) ?? "?", foto: c.foto ? `/api/fotos/${c.foto}` : null,
@@ -82,10 +83,20 @@ async function _POST(req: Request) {
     }
     case "apagarMensagem":
       return Response.json({ ok: await db.apagarMensagem(String(body.id ?? "")) });
-    case "apagarTudo": {
-      if (body.confirmacao !== "APAGAR TUDO")
-        return Response.json({ erro: "Digite APAGAR TUDO para confirmar." }, { status: 400 });
-      const fotos = await db.apagarTudo();
+    case "apagarParticipante": {
+      const fotos = await db.apagarParticipante(String(body.id ?? ""));
+      if (fotos === null) return Response.json({ erro: "Perfil não encontrado." }, { status: 404 });
+      agendarNotificacao(undefined, true);
+      await apagarFotos(fotos);
+      return Response.json({ ok: true });
+    }
+    case "apagarTudo":
+    case "zerarRegistros": {
+      const manterPerfis = body.acao === "zerarRegistros";
+      const confirmacao = manterPerfis ? "ZERAR REGISTROS" : "APAGAR TUDO";
+      if (body.confirmacao !== confirmacao)
+        return Response.json({ erro: `Digite ${confirmacao} para confirmar.` }, { status: 400 });
+      const fotos = await db.limparDados(manterPerfis);
       await apagarFotos(fotos);
       return Response.json({ ok: true, fotosApagadas: fotos.length });
     }
