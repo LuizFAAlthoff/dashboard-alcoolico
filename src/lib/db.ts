@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { setTimeout as esperar } from "node:timers/promises";
 import { neon } from "@neondatabase/serverless";
 import { COOLDOWN_SEGUNDOS, DEFAULTS } from "./config";
 import { chaveArea, chaveNome } from "./stats";
@@ -552,7 +553,17 @@ function bancoLocal(): Banco {
       const temporario = `${arquivo}.${randomUUID()}.tmp`;
       try {
         await fs.writeFile(temporario, JSON.stringify(d, null, 2));
-        await fs.rename(temporario, arquivo);
+        for (let tentativa = 0; ; tentativa++) {
+          try {
+            await fs.rename(temporario, arquivo);
+            break;
+          } catch (erro) {
+            const codigo = (erro as NodeJS.ErrnoException).code;
+            if (process.platform !== "win32" || tentativa === 3 || (codigo !== "EPERM" && codigo !== "EBUSY")) throw erro;
+            // Leituras e verificações do Windows podem bloquear brevemente a troca do arquivo.
+            await esperar(25 * 2 ** tentativa);
+          }
+        }
       } finally {
         await fs.rm(temporario, { force: true }).catch(() => {});
       }
