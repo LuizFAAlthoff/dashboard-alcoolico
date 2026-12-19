@@ -1,14 +1,15 @@
 "use client";
 
-import { Camera, ChartNoAxesColumn, Check, CheckCircle2, CircleAlert, Clock, Flame, ImagePlus, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import { Camera, Check, CheckCircle2, CircleAlert, Clock, ImagePlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotaoChopp, type EstadoBotaoChopp } from "@/components/BotaoChopp";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
+import { BarraInferior } from "@/components/BarraInferior";
 import { IconeTorneira } from "@/components/IconesChopp";
+import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -148,12 +149,17 @@ export default function Copo() {
   useEffect(() => {
     if (estado !== "pronto" || !focarAcao.current) return;
     const destino = foto ? tituloPrevia.current : confirmacao.current;
-    destino?.focus({ preventScroll: true });
+    destino?.focus();
     focarAcao.current = false;
   }, [estado, foto]);
 
   const espera = Math.max(0, Math.ceil((prazo - agora) / 1000));
   const ocupado = estado !== "pronto";
+  const avisoEspera = espera > 0 && (
+    <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
+      Próximo registro em {espera} s
+    </p>
+  );
 
   async function escolher(evento: React.ChangeEvent<HTMLInputElement>) {
     const arquivo = evento.target.files?.[0];
@@ -268,7 +274,8 @@ export default function Copo() {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[512px] flex-1 flex-col">
-      <div className="flex flex-1 flex-col gap-4 pt-4 pb-5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pt-8">
+      <div className="flex flex-1 flex-col gap-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pt-8 lg:pb-8">
+        <div className="hidden lg:block"><NavegacaoEvento /></div>
         <header className="flex items-start justify-between gap-3 border-b border-border pb-3">
           <div className="min-w-0 flex-1 space-y-1">
             <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Registrar copo</h1>
@@ -299,7 +306,7 @@ export default function Copo() {
             <input ref={camera} type="file" accept="image/*" capture="user" tabIndex={-1} className="sr-only" onChange={escolher} />
             <input ref={galeria} type="file" accept="image/*" tabIndex={-1} className="sr-only" onChange={escolher} />
 
-            <div ref={confirmacao} tabIndex={confirmado ? -1 : undefined} role="status" aria-atomic="true" className={confirmado ? "my-auto rounded-xl focus:outline-none motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" : "absolute"}>
+            <div ref={confirmacao} tabIndex={confirmado ? -1 : undefined} role="status" aria-atomic="true" className={confirmado ? "rounded-xl focus:outline-none motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" : "absolute"}>
               {confirmado && (
                 <Alert role="presentation" className="rounded-xl border-success/30 p-4">
                   <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
@@ -320,6 +327,14 @@ export default function Copo() {
                 <div className="flex items-center justify-center rounded-xl border border-border bg-card p-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="h-auto max-h-[36dvh] max-w-full rounded-md object-contain" />
+                </div>
+                <div className="flex flex-wrap gap-x-2">
+                  <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => camera.current?.click()}>
+                    <Camera aria-hidden="true" /> Tirar outra selfie
+                  </Button>
+                  <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => galeria.current?.click()}>
+                    <ImagePlus aria-hidden="true" /> Anexar outra imagem
+                  </Button>
                 </div>
                 <fieldset disabled={ocupado} className="space-y-2">
                   <legend className="mb-2 text-sm font-medium">Quanto chopp tem no copo?</legend>
@@ -372,13 +387,42 @@ export default function Copo() {
                     })}
                   </div>
                 </div>
+                <div className="space-y-2">
+                  {avisoEspera}
+                  <BotaoChopp
+                    estado={faseBotao}
+                    pronto
+                    disabled={ocupado || espera > 0}
+                    aria-describedby={espera > 0 ? "espera-registro" : undefined}
+                    onClick={registrar}
+                    icone={ocupado ? <Spinner aria-hidden="true" /> : <Check aria-hidden="true" />}
+                    rotulo={estado === "enviando" ? "Registrando…" : estado === "processando" ? "Preparando foto…" : "Registrar copo"}
+                  />
+                </div>
               </section>
-            ) : !confirmado && (
-              <section className="flex items-center gap-3 rounded-xl border border-border bg-card p-4">
-                <IconeTorneira className="size-12 shrink-0" />
-                <div className="space-y-1">
-                  <h2 className="font-semibold">Selfie do copo</h2>
-                  <p className="text-sm text-muted-foreground">Tire uma selfie ou escolha uma foto da galeria.</p>
+            ) : (
+              <section aria-labelledby="adicionar-selfie" className="my-auto grid gap-5 rounded-2xl border border-border bg-card px-4 py-5 sm:px-6 sm:py-6">
+                <div className="text-center">
+                  <div className="mx-auto mb-3 grid size-16 place-items-center rounded-2xl border border-primary/20 bg-background">
+                    <IconeTorneira className="size-12" />
+                  </div>
+                  <h2 id="adicionar-selfie" className="text-xl font-semibold tracking-tight">Adicione a selfie do copo</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">A foto acompanha seu registro no feed.</p>
+                </div>
+                <div className="grid gap-2">
+                  <BotaoChopp
+                    estado={faseBotao}
+                    badge={faseBotao === "idle" ? undefined : num(eu.copos)}
+                    badgeBumped={badgeBumped}
+                    disabled={ocupado || faseBotao === "done"}
+                    onClick={() => camera.current?.click()}
+                    icone={ocupado ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
+                    rotulo={estado === "processando" ? "Preparando foto…" : faseBotao === "done" ? "Copo registrado +1" : "Tirar selfie"}
+                  />
+                  <Button type="button" size="action" variant="outline" disabled={ocupado} onClick={() => galeria.current?.click()}>
+                    <ImagePlus aria-hidden="true" /> Anexar imagem
+                  </Button>
+                  {avisoEspera}
                 </div>
               </section>
             )}
@@ -406,52 +450,7 @@ export default function Copo() {
         )}
       </div>
 
-      <footer aria-label="Ações do registro" className="sticky bottom-0 z-20 mt-auto space-y-1.5 border-t border-border bg-background/95 pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur-sm sm:rounded-t-xl sm:border-x">
-        {eu && !encerrada && (
-          <>
-            {espera > 0 && (
-              <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
-                Próximo registro em {espera} s
-              </p>
-            )}
-            <BotaoChopp
-              estado={faseBotao}
-              pronto={Boolean(foto)}
-              badge={num(eu.copos)}
-              badgeBumped={badgeBumped}
-              disabled={ocupado || faseBotao === "pouring" || faseBotao === "done" || (!!foto && espera > 0)}
-              aria-describedby={espera > 0 ? "espera-registro" : undefined}
-              onClick={foto ? registrar : () => camera.current?.click()}
-              icone={ocupado ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
-              rotulo={
-                estado === "processando"
-                  ? "Preparando foto…"
-                  : faseBotao === "pouring" || estado === "enviando"
-                    ? "Registrando…"
-                    : faseBotao === "done"
-                      ? "Copo registrado +1"
-                      : foto
-                        ? "Registrar copo"
-                        : "Tirar selfie"
-              }
-            />
-          </>
-        )}
-        <div role="group" aria-label="Navegação e foto" className={cn("grid grid-cols-2 gap-1", eu && !encerrada && "grid-cols-3")}>
-          <Link href="/dashboard" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "min-w-0 px-1")}>
-            <ChartNoAxesColumn className="size-4" aria-hidden="true" /> Painel
-          </Link>
-          {eu && !encerrada && (
-            <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="min-w-0 px-1" onClick={() => (foto ? camera : galeria).current?.click()}>
-              {foto ? <RotateCcw className="size-4" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
-              {foto ? "Outra foto" : "Galeria"}
-            </Button>
-          )}
-          <Link href="/feed" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "min-w-0 px-1")}>
-            <Flame className="size-4" aria-hidden="true" /> Feed
-          </Link>
-        </div>
-      </footer>
+      <BarraInferior atual="copo" />
     </main>
   );
 }
