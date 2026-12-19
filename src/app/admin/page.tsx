@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
 import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/lib/config";
+import { deCampoLocal, paraCampoLocal } from "@/lib/contagem";
 import type { Ajustes } from "@/lib/types";
 import type { EnvioRetrospectiva } from "@/lib/notificacoes";
 import { cn } from "@/lib/utils";
@@ -82,6 +83,8 @@ export default function Admin() {
   const [estado, setEstado] = useState<Estado | null>(null);
   const [copoMl, setCopoMl] = useState("");
   const [estoque, setEstoque] = useState("");
+  const [inicioContagem, setInicioContagem] = useState("");
+  const [fimContagem, setFimContagem] = useState("");
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [listaCompleta, setListaCompleta] = useState(false);
@@ -103,6 +106,8 @@ export default function Admin() {
     setEstado(dados);
     setCopoMl(String(dados.ajustes.copoMl));
     setEstoque(String(dados.ajustes.estoqueLitros));
+    setInicioContagem(paraCampoLocal(dados.ajustes.inicioContagem));
+    setFimContagem(paraCampoLocal(dados.ajustes.fimContagem));
   }
 
   useEffect(() => {
@@ -175,7 +180,13 @@ export default function Admin() {
   function salvar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     void executar(async () => {
-      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "ajustes", copoMl: Number(copoMl), estoqueLitros: Number(estoque) });
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({
+        acao: "ajustes",
+        copoMl: Number(copoMl),
+        estoqueLitros: Number(estoque),
+        inicioContagem: deCampoLocal(inicioContagem),
+        fimContagem: deCampoLocal(fimContagem),
+      });
       setEstado((anterior) => anterior && { ...anterior, ajustes });
       setMensagem({ texto: "Ajustes salvos." });
     });
@@ -321,7 +332,7 @@ export default function Admin() {
         {conviteVisivel && <Input aria-label="Link de convite" value={conviteVisivel} readOnly onFocus={(e) => e.currentTarget.select()} />}
       </header>
       {!emEdicao && aviso}
-      <Card className="border border-primary/30 ring-0" role="region" aria-labelledby="encerramento-admin">
+      <Card className="border border-cerveja/54 ring-0" role="region" aria-labelledby="encerramento-admin">
         <CardHeader><h2 id="encerramento-admin" className="text-lg font-semibold">Encerramento da festa</h2></CardHeader>
         <CardContent className="space-y-2">
           {estado.ajustes.encerradaEm ? (
@@ -351,6 +362,9 @@ export default function Admin() {
               <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-2" aria-busy={ocupado}>
                 <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Copo normal (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={MAX_COPO_PADRAO_ML} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Field className="gap-2"><FieldLabel htmlFor="estoque-litros">Estoque inicial (L)</FieldLabel><Input id="estoque-litros" value={estoque} onChange={(e) => setEstoque(e.target.value)} type="number" inputMode="decimal" min={0} max={100000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="inicio-contagem">Início da contagem</FieldLabel><Input id="inicio-contagem" value={inicioContagem} onChange={(e) => setInicioContagem(e.target.value)} type="datetime-local" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="fim-contagem">Fim esperado do estoque</FieldLabel><Input id="fim-contagem" value={fimContagem} onChange={(e) => setFimContagem(e.target.value)} type="datetime-local" min={inicioContagem || undefined} required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <p className="text-sm text-muted-foreground sm:col-span-2">O copo <strong className="font-medium text-foreground">Esperado</strong> da tela inicial começa cheio com o estoque e esvazia até o fim esperado. Horário de Florianópolis.</p>
                 <Button size="action" type="submit" disabled={ocupado} className="sm:col-span-2 sm:justify-self-start">Salvar ajustes</Button>
               </form>
               <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4">
@@ -493,7 +507,7 @@ export default function Admin() {
                 {emEdicao.foto && (
                   <label htmlFor="ocultar-selfie" className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
                     <Checkbox id="ocultar-selfie" checked={fotoOculta} onCheckedChange={setFotoOculta} disabled={ocupado} />
-                    <span>Ocultar selfie no painel, feed e evolução</span>
+                    <span>Ocultar selfie no painel, feed e linha do tempo</span>
                   </label>
                 )}
                 {mensagem?.erro && aviso}

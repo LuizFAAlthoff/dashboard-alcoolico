@@ -1,6 +1,6 @@
 # CHOPP BI (Dashboard Alcoólico)
 
-Painel ao vivo para a confraternização (*Business Intelligence aplicado à confraternização*). Os participantes entram pelo link compartilhado no grupo, informam nome e área uma única vez (salvo no navegador e por cookie) e registram cada copo com uma selfie. O painel acompanha o consumo, os destaques e a previsão do estoque; o feed reúne fotos, emoticons e recados; e a evolução mostra as selfies por participante. A interface prioriza iOS Safari e Android Chrome e inclui modo telão para desktop e TV 16:9.
+Painel ao vivo para a confraternização (*Business Intelligence aplicado à confraternização*). Os participantes entram pelo link compartilhado no grupo, informam nome e área uma única vez (salvo no navegador e por cookie) e registram cada copo com uma selfie. O painel acompanha o consumo, os destaques e a previsão do estoque; o feed reúne fotos, emoticons e recados; e a linha do tempo mostra as selfies por participante e por time. A interface prioriza iOS Safari e Android Chrome e inclui modo telão para desktop e TV 16:9.
 
 ## Rodar localmente
 
@@ -21,13 +21,14 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 
 | Rota | O que faz |
 | --- | --- |
-| `/` | Cadastro rápido por nome e equipe e aceite do aviso sobre as fotos. O acesso fica salvo no navegador usado para entrar. Suporta `?destino=/copo` para abrir a captura após entrar. |
-| `/dashboard` | No mobile, os totais de copos e litros aparecem antes do barril de estoque, do pódio com selfies, do gráfico acumulado e do ranking por área. No desktop, a previsão de estoque ganha duas colunas e o painel tem **Modo telão**. O botão **Registrar copo** fica no centro do rodapé mobile. |
+| `/` | Cadastro rápido por nome e equipe (escolhida numa lista fechada, definida em `src/lib/equipes.ts`) e aceite do aviso sobre as fotos. O acesso fica salvo no navegador usado para entrar. Depois de entrar, abre `/inicio`. Suporta `?destino=/copo` para abrir a captura após entrar. |
+| `/inicio` | Tela inicial depois do cadastro: um copo pilsner grande mostra o **consumo real**, com uma linha preta no nível atual e uma linha pontilhada cinza no nível do consumo esperado. O botão “Inverter” troca para o consumo esperado, com a linha pontilhada no real. O esperado começa cheio com o estoque e esvazia em linha reta entre o início e o fim da contagem definidos no admin. Embaixo, um relógio de uma volta só mostra o tempo decorrido no ponteiro e o consumo real no anel dourado. |
+| `/dashboard` | No mobile, os totais de copos e litros aparecem antes do barril de estoque, do pódio com selfies, do gráfico acumulado e do consumo por time. No desktop, o estoque ganha duas colunas e o painel tem **Modo telão**. O botão **Registrar copo** fica no centro do rodapé mobile. |
 | `/feed` | Feed ao vivo da festa com selfies, registros, legenda opcional, 6 emoticons customizados de chopp (Saúde!, Trincando, Embalado, Lenda, Kkkk, Mais uma!) em linha compacta, composer de mensagens no topo e comentários em cada copo. |
 | `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
-| `/linha-do-tempo` | Tela **Evolução**: selfies por participante, com número do copo e horário. As fotos podem ser ampliadas. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
-| `/perfil` | Resumo pessoal, edição de nome e equipe, compartilhamento do link e carrossel de selfies. Como foto de perfil, a pessoa pode enviar uma imagem ou escolher uma selfie visível do próprio histórico. Ao mudar de equipe, seus copos passam a contar para a nova equipe. |
-| `/admin` | Organizador com cadastro autorizado entra por **Meu perfil → Administração**. O acesso por senha também funciona quando configurado. A sessão administrativa dura oito horas. Permite corrigir o volume, moderar o feed e ajustar o estoque. Use **Zerar registros** para preparar a festa mantendo os perfis e seus acessos. Em **Perfis cadastrados**, exclua individualmente as contas de teste. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
+| `/linha-do-tempo` | Tela **Linha do tempo** (aba “Timeline” no celular): selfies por participante ou por time, com número do copo ou nome e horário. As fotos podem ser ampliadas. “Iniciar apresentação” passa todas as selfies da festa em ordem de horário, com fade entre as fotos. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
+| `/perfil` | Resumo pessoal, edição de nome e equipe, compartilhamento do link e carrossel de selfies. Como foto de perfil, a pessoa pode enviar uma imagem ou escolher uma selfie visível do próprio histórico. Ao mudar de equipe, seus copos passam a contar para a nova equipe. No celular, abre pelo avatar no canto superior direito. |
+| `/admin` | Organizador com cadastro autorizado entra por **Meu perfil → Administração**. O acesso por senha também funciona quando configurado. A sessão administrativa dura oito horas. Permite corrigir o volume, moderar o feed, ajustar o estoque e definir o início e o fim da contagem do copo Esperado (padrão: horário da festa). Use **Zerar registros** para preparar a festa mantendo os perfis e seus acessos. Em **Perfis cadastrados**, exclua individualmente as contas de teste. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
 
 A festa está prevista para **20/12/2026, das 11h30 às 18h, no horário de Florianópolis**. A previsão de fim do estoque usa o volume dos últimos 60 minutos e considera cinco registros como amostra mínima. Durante a festa, quando o estoque tende a passar do horário de encerramento, o painel indica que deve durar até as 18h.
 
@@ -93,3 +94,11 @@ O cadastro informa que o nome e as selfies aparecem no telão e na linha do temp
 | [`design.md`](design.md) | Especificação mobile-first, componentes, estados e critérios de revisão. |
 
 Beba com moderação. Se for dirigir, chame um carro.
+
+## Arquivo dos testes antes da festa
+
+Os posts que o pessoal fez nos testes em produção ficam guardados no próprio código, para continuarem no feed mesmo depois que as contas forem apagadas:
+
+- `backup-producao/` (fora do git): cópia completa do feed de produção (`feed.json`) e das fotos originais.
+- `node scripts/gerar-arquivo-testes.mjs` gera, a partir desse backup, `public/arquivo-testes/` (fotos reduzidas) e `src/lib/arquivo-testes.ts`.
+- O feed mostra esses posts no fim, na seção “Testes antes da festa”, sem botões de reação ou comentário. Um post que ainda existe no banco aparece só uma vez.

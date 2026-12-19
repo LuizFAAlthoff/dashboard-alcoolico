@@ -1,26 +1,25 @@
 "use client";
 
-import { ArrowRight, CircleAlert } from "lucide-react";
+import { ArrowRight, Camera, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { LogoChoppBi } from "@/components/IconesChopp";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
+import { CameraAvatar, type FotoAvatar } from "@/components/CameraAvatar";
 import { Creditos } from "@/components/Creditos";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { SeletorEquipe } from "@/components/SeletorEquipe";
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, idEnvio, lerResposta, salvarToken, useToken } from "@/lib/cliente";
 
-const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-
 function destinoSeguro(bruto: string | null) {
-  if (bruto && ["/dashboard", "/copo", "/feed", "/linha-do-tempo", "/perfil"].includes(bruto)) return bruto;
-  return "/dashboard";
+  if (bruto && ["/inicio", "/dashboard", "/copo", "/feed", "/linha-do-tempo", "/perfil"].includes(bruto)) return bruto;
+  return "/inicio";
 }
 
 function CadastroConteudo() {
@@ -34,12 +33,13 @@ function CadastroConteudo() {
   const [verificado, setVerificado] = useState(false);
   const [nome, setNome] = useState("");
   const [area, setArea] = useState("");
-  const [areas, setAreas] = useState<string[]>([]);
   const [aceito, setAceito] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [validar, setValidar] = useState(false);
   const [semConvite, setSemConvite] = useState(false);
+  const [fotoPerfil, setFotoPerfil] = useState<FotoAvatar | null>(null);
+  const [cameraAberta, setCameraAberta] = useState(false);
   const [encerrada, setEncerrada] = useState(false);
   const envio = useRef(false);
   const tentativa = useRef<{ nome: string; area: string; id: string } | null>(null);
@@ -73,32 +73,25 @@ function CadastroConteudo() {
   useEffect(() => {
     const controle = new AbortController();
     fetch("/api/areas", { signal: controle.signal })
-      .then(async (resposta) => {
+      .then((resposta) => {
         if (resposta.status === 403) setSemConvite(true);
-        else {
-          setEncerrada(resposta.headers.get("x-festa-encerrada") === "1");
-          setAreas(await lerResposta<string[]>(resposta));
-        }
+        else setEncerrada(resposta.headers.get("x-festa-encerrada") === "1");
       })
       .catch(() => {});
     return () => controle.abort();
   }, []);
 
-  const areaDigitada = area.trim();
-  const busca = normalizar(areaDigitada);
-  const sugestoes = areas.filter((opcao) => normalizar(opcao).includes(busca));
-  const novaArea = areaDigitada.length >= 2 && !sugestoes.some((opcao) => normalizar(opcao) === busca);
-  if (novaArea) sugestoes.push(areaDigitada);
+  const areaDigitada = area;
 
   const erroNome = validar && nome.trim().length < 2;
-  const erroArea = validar && areaDigitada.length < 2;
+  const erroArea = validar && !areaDigitada;
 
   async function enviarCadastro() {
     if (envio.current || !aceito) return;
     setValidar(true);
     setErro("");
 
-    if (nome.trim().length < 2 || areaDigitada.length < 2) {
+    if (nome.trim().length < 2 || !areaDigitada) {
       document.getElementById(nome.trim().length < 2 ? "nome" : "area")?.focus();
       return;
     }
@@ -125,6 +118,14 @@ function CadastroConteudo() {
       }
       const dados = await lerResposta<{ token: string }>(resposta);
       salvarToken(dados.token);
+      if (fotoPerfil) {
+        // A foto é um extra: se o envio falhar, a pessoa entra mesmo assim e troca depois no perfil.
+        const formulario = new FormData();
+        formulario.set("nome", nomeDigitado);
+        formulario.set("area", areaDigitada);
+        formulario.set("foto", fotoPerfil.blob, "perfil.jpg");
+        await fetch("/api/eu", { method: "PATCH", headers: { "x-token": dados.token }, body: formulario }).catch(() => null);
+      }
       router.replace(destino);
     } catch (falha) {
       setErro(falha instanceof TypeError ? "Confira sua conexão e tente entrar novamente." : (falha as Error).message);
@@ -139,7 +140,8 @@ function CadastroConteudo() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-[512px] flex-1 flex-col px-4 pt-5 pb-8 sm:pt-10">
+    <>
+    <main inert={cameraAberta} className="mx-auto flex w-full max-w-[512px] flex-1 flex-col px-4 pt-5 pb-8 sm:pt-10">
       <header className="flex items-center gap-2.5 border-b border-border pb-3">
         <LogoChoppBi className="size-9 shrink-0" />
         <span className="text-base font-bold tracking-tight">CHOPP BI</span>
@@ -191,47 +193,42 @@ function CadastroConteudo() {
 
             <Field data-invalid={erroArea} className="gap-2">
               <FieldLabel htmlFor="area">Área ou time</FieldLabel>
-              <Combobox<string>
-                items={sugestoes}
-                filter={null}
-                inputValue={area}
-                onInputValueChange={setArea}
-                onValueChange={(selecao) => {
-                  if (selecao) setArea(selecao);
-                }}
-              >
-                <ComboboxInput
-                  id="area"
-                  placeholder={areas.length ? "Selecione ou digite sua equipe" : "Digite sua equipe"}
-                  showTrigger={areas.length > 0}
-                  maxLength={40}
-                  aria-required="true"
-                  aria-invalid={erroArea || undefined}
-                  aria-describedby={erroArea ? "area-erro" : undefined}
-                  className="h-12 w-full bg-card [&_input]:px-3 [&_input]:text-base"
-                />
-                <ComboboxContent className="min-w-(--anchor-width) duration-150 ease-out motion-reduce:animate-none">
-                  <ComboboxList>
-                    {(opcao: string) => (
-                      <ComboboxItem key={opcao} value={opcao} className="min-h-11 whitespace-normal wrap-anywhere">
-                        {novaArea && opcao === areaDigitada ? `Usar “${opcao}”` : opcao}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
+              <SeletorEquipe id="area" valor={area} aoMudar={setArea} invalido={erroArea} descricao={erroArea ? "area-erro" : undefined} />
               {erroArea && (
-                <FieldError id="area-erro" className="text-error">Informe pelo menos 2 caracteres.</FieldError>
+                <FieldError id="area-erro" className="text-error">Escolha sua equipe.</FieldError>
               )}
             </Field>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setCameraAberta(true)}
+            className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none hover:border-cerveja focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-dashed border-cerveja bg-areia text-tinta">
+              {fotoPerfil ? (
+                // Prévia local (blob:), o next/image não se aplica.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={fotoPerfil.previa} alt="" className="size-full object-cover" />
+              ) : (
+                <Camera className="size-6" aria-hidden="true" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1 space-y-0.5">
+              <span className="block text-sm font-semibold">
+                Foto do perfil <span className="font-normal text-muted-foreground">(opcional)</span>
+              </span>
+              <span className="block text-sm leading-5 text-muted-foreground">Vira o seu ícone no ranking e no feed.</span>
+              <span className="block text-sm font-semibold text-primary">{fotoPerfil ? "Trocar foto" : "Tirar foto"}</span>
+            </span>
+          </button>
 
           <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-3 focus-within:border-ring">
             <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="foto-aviso" />
             <span className="space-y-1">
               <span id="aceite-titulo" className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
               <span id="foto-aviso" className="block text-sm leading-5 text-muted-foreground">
-                Seu nome e suas selfies aparecem no painel, no feed e na evolução. Os dados serão apagados após a festa.
+                Seu nome e suas selfies aparecem no painel, no feed e na linha do tempo. Os dados serão apagados após a festa.
               </span>
             </span>
           </label>
@@ -239,7 +236,7 @@ function CadastroConteudo() {
           {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
 
           <Button type="submit" size="action" disabled={enviando || !aceito} className="w-full">
-            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>Entrar na festa <ArrowRight className="size-5" aria-hidden="true" /></>}
+            {enviando ? <><Spinner aria-hidden="true" /> Registrando…</> : <>Registrar <ArrowRight className="size-5" aria-hidden="true" /></>}
           </Button>
         </form>
       )}
@@ -250,6 +247,18 @@ function CadastroConteudo() {
         <Link href="/admin" className="inline-flex min-h-11 items-center underline underline-offset-4">Acesso da organização</Link>
       </footer>
     </main>
+    {cameraAberta && (
+      <CameraAvatar
+        aoFechar={() => setCameraAberta(false)}
+        aoConfirmar={(foto) => {
+          if (fotoPerfil) URL.revokeObjectURL(fotoPerfil.previa);
+          setFotoPerfil(foto);
+          setCameraAberta(false);
+        }}
+      />
+    )}
+
+    </>
   );
 }
 

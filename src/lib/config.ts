@@ -1,21 +1,25 @@
 // Configurações gerais da brincadeira. Os valores de estoque e tamanho do copo
 // podem ser alterados na página /admin durante a festa.
 
+export const HORARIO_FESTA = {
+  inicio: "2026-12-20T11:30:00-03:00",
+  fim: "2026-12-20T18:00:00-03:00",
+  fuso: "America/Sao_Paulo",
+} as const;
+
 export const DEFAULTS = {
   /** Volume de um copo, em mililitros. */
   copoMl: 300,
   /** Estoque inicial de cerveja, em litros (para a "previsão" de fim do barril). */
   estoqueLitros: 50,
   reservaLiberada: false,
+  /** Janela da contagem do consumo esperado; o admin pode alterar. */
+  inicioContagem: HORARIO_FESTA.inicio as string,
+  fimContagem: HORARIO_FESTA.fim as string,
 };
 
 export const RESERVA_LITROS = 30;
 export const MAX_COPO_PADRAO_ML = 2000;
-export const HORARIO_FESTA = {
-  inicio: "2026-12-20T11:30:00-03:00",
-  fim: "2026-12-20T18:00:00-03:00",
-  fuso: "America/Sao_Paulo",
-} as const;
 
 export const NIVEIS_COPO = {
   meio: { rotulo: "Meio cheio", fator: 0.5 },

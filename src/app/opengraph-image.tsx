@@ -36,9 +36,9 @@ export default async function OpenGraphImage() {
           alignItems: "center",
           justifyContent: "center",
           gap: 48,
-          backgroundColor: "#0b0d12",
-          backgroundImage: "radial-gradient(ellipse at 22% 50%, #211b14 0%, #0b0d12 68%)",
-          color: "#e8eaf0",
+          backgroundColor: "#fffbf2",
+          backgroundImage: "radial-gradient(ellipse at 22% 50%, #fde7b0 0%, #fffbf2 62%)",
+          color: "#1e2a3a",
           padding: 56,
           fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
         }}
@@ -52,8 +52,8 @@ export default async function OpenGraphImage() {
             height: 320,
             flexShrink: 0,
             borderRadius: 56,
-            backgroundColor: "#141821",
-            border: "3px solid #2f3747",
+            backgroundColor: "#fff3d9",
+            border: "3px solid #eedfc0",
           }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -80,7 +80,7 @@ export default async function OpenGraphImage() {
               fontWeight: 800,
               letterSpacing: -4,
               lineHeight: 1,
-              color: "#ffffff",
+              color: "#1e2a3a",
             }}
           >
             CHOPP BI
@@ -91,7 +91,7 @@ export default async function OpenGraphImage() {
               fontSize: 42,
               lineHeight: 1.2,
               fontWeight: 700,
-              color: "#f5b82e",
+              color: "#b9520b",
             }}
           >
             {horario}

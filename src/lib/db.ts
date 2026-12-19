@@ -34,6 +34,8 @@ interface Banco {
   salvarInscricaoPush(inscricao: InscricaoPush): Promise<void>;
   apagarInscricaoPush(endpoint: string, participanteId: string, auth?: string): Promise<void>;
   registrarLiderPush(somenteInicializar?: boolean): Promise<boolean>;
+  /** Marca o lembrete da hora `slot` (epoch ms) como enviado; devolve false se outro processo já enviou. */
+  reivindicarLembretePush(slot: number): Promise<boolean>;
   ultimoCopo(participanteId: string): Promise<Copo | null>;
   copoPorId(id: string): Promise<Copo | null>;
   corrigirCopo(id: string, correcao: CorrecaoCopo): Promise<Copo | null>;
@@ -291,6 +293,14 @@ function bancoPostgres(url: string): Banco {
       ]);
       return !somenteInicializar && gravados.length > 0;
     },
+    async reivindicarLembretePush(slot) {
+      await migrar();
+      const rows = await sql`INSERT INTO ajustes (chave, valor) VALUES ('lembretePush', ${String(slot)})
+        ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor
+        WHERE ajustes.valor::bigint < EXCLUDED.valor::bigint
+        RETURNING valor`;
+      return rows.length > 0;
+    },
     async copoPorId(id) {
       await migrar();
       const rows = (await sql`SELECT * FROM copos WHERE id = ${id}`) as LinhaC[];
@@ -449,7 +459,7 @@ function bancoPostgres(url: string): Banco {
         sql`DELETE FROM copos c RETURNING CASE WHEN ${manterPerfis} AND EXISTS (
           SELECT 1 FROM participantes p WHERE p.foto_perfil = c.foto
         ) THEN NULL ELSE c.foto END AS foto`,
-        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'encerradaEm')`,
+        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm')`,
         ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
       const rows = [...registros, ...perfis] as { foto: string | null }[];
@@ -473,6 +483,7 @@ function bancoPostgres(url: string): Banco {
         if (r.chave === "reservaLiberada") a.reservaLiberada = r.valor === "true";
         if (r.chave === "encerradaEm") a.encerradaEm = iso(r.valor);
         if (r.chave === "copoMl" || r.chave === "estoqueLitros") a[r.chave] = Number(r.valor);
+        if (r.chave === "inicioContagem" || r.chave === "fimContagem") a[r.chave] = r.valor;
       }
       return a;
     },
@@ -504,6 +515,7 @@ type Arquivo = {
   ajustes: Partial<Ajustes>;
   inscricoesPush: InscricaoPush[];
   liderPush?: string;
+  lembretePush?: number;
 };
 
 function bancoLocal(): Banco {
@@ -524,6 +536,7 @@ function bancoLocal(): Banco {
         ajustes: bruto.ajustes ?? {},
         inscricoesPush: bruto.inscricoesPush ?? [],
         liderPush: bruto.liderPush,
+        lembretePush: bruto.lembretePush,
       };
     } catch (erro) {
       if ((erro as NodeJS.ErrnoException).code !== "ENOENT") throw erro;
@@ -622,6 +635,11 @@ function bancoLocal(): Banco {
       const mudou = d.liderPush !== lider;
       d.liderPush = lider;
       return mudou && !somenteInicializar;
+    }),
+    reivindicarLembretePush: (slot) => alterar((d) => {
+      if ((d.lembretePush ?? 0) >= slot) return false;
+      d.lembretePush = slot;
+      return true;
     }),
     async copoPorId(id) {
       return (await ler()).copos.find((c) => c.id === id) ?? null;
@@ -775,6 +793,7 @@ function bancoLocal(): Banco {
         d.mensagens = [];
         d.reacoes = [];
         delete d.liderPush;
+        delete d.lembretePush;
         delete d.ajustes.reservaLiberada;
         delete d.ajustes.encerradaEm;
         return fotos.filter((f): f is string => !!f && !preservadas.has(f));

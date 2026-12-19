@@ -35,10 +35,13 @@ export type Ajustes = {
   copoMl: number;
   estoqueLitros: number;
   reservaLiberada: boolean;
+  /** Início e fim da contagem (ISO): o copo "esperado" esvazia em linha reta nesse intervalo. */
+  inicioContagem: string;
+  fimContagem: string;
   encerradaEm?: string;
 };
 
-export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino";
+export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino" | "amei";
 
 export type AlvoReacao = "copo" | "mensagem";
 

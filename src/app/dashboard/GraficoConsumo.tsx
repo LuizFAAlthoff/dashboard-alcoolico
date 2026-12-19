@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useId, useMemo, useSyncExternalStore } from "react";
 import { Area, AreaChart, AreaRevealShape, CartesianGrid, matchByDataKey, XAxis, YAxis, type AreaRevealShapeProps } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { hora, num } from "@/lib/cliente";
@@ -10,32 +10,64 @@ import type { Dashboard } from "@/lib/stats";
 const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
 const acompanharHorario = matchByDataKey("t");
 
+const consultaMovimento = "(prefers-reduced-motion: reduce)";
+function assinarMovimento(aviso: () => void) {
+  const consulta = window.matchMedia(consultaMovimento);
+  consulta.addEventListener("change", aviso);
+  return () => consulta.removeEventListener("change", aviso);
+}
+const useMovimentoReduzido = () =>
+  useSyncExternalStore(assinarMovimento, () => window.matchMedia(consultaMovimento).matches, () => true);
+
+/** Bolhas de uma camada; repetidas uma altura abaixo para o loop subir sem emenda. */
+type Bolha = { x: number; y: number; r: number; o: number };
+const CAMADAS: { largura: number; altura: number; duracao: number; bolhas: Bolha[] }[] = [
+  {
+    largura: 88, altura: 76, duracao: 7,
+    bolhas: [
+      { x: 13, y: 23, r: 2.2, o: 0.5 }, { x: 28, y: 57, r: 3, o: 0.35 }, { x: 44, y: 14, r: 1.4, o: 0.6 },
+      { x: 63, y: 44, r: 2.5, o: 0.42 }, { x: 78, y: 65, r: 1.6, o: 0.5 },
+    ],
+  },
+  {
+    largura: 64, altura: 54, duracao: 4.5,
+    bolhas: [{ x: 8, y: 40, r: 1, o: 0.55 }, { x: 34, y: 18, r: 1.2, o: 0.5 }, { x: 52, y: 46, r: 0.9, o: 0.6 }],
+  },
+];
+
 function AreaCerveja(props: AreaRevealShapeProps) {
   const id = useId();
   const chopp = `${id}-chopp`;
-  const bolhas = `${id}-bolhas`;
+  const reduzido = useMovimentoReduzido();
   return (
     <>
       <defs>
         <linearGradient id={chopp} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#ffc750" stopOpacity={0.77} />
-          <stop offset="44%" stopColor="#d98216" stopOpacity={0.56} />
-          <stop offset="100%" stopColor="#a24a09" stopOpacity={0.24} />
+          <stop offset="0%" stopColor="#ffc750" stopOpacity={0.95} />
+          <stop offset="44%" stopColor="#f2a516" stopOpacity={0.82} />
+          <stop offset="100%" stopColor="#d98216" stopOpacity={0.5} />
         </linearGradient>
-        <pattern id={bolhas} width={88} height={76} patternUnits="userSpaceOnUse">
-          <g fill="none" stroke="#ffe4a3" strokeWidth={0.9}>
-            <circle cx={13} cy={23} r={2.2} opacity={0.4} />
-            <circle cx={28} cy={57} r={3} opacity={0.27} />
-            <circle cx={44} cy={14} r={1.4} opacity={0.54} />
-            <circle cx={63} cy={44} r={2.5} opacity={0.34} />
-            <circle cx={78} cy={65} r={1.6} opacity={0.43} />
-            <circle cx={80} cy={25} r={1.2} opacity={0.36} />
-          </g>
-        </pattern>
+        {CAMADAS.map((camada, c) => (
+          <pattern key={c} id={`${id}-bolhas-${c}`} width={camada.largura} height={camada.altura} patternUnits="userSpaceOnUse">
+            <g fill="none" stroke="#ffffff" strokeWidth={0.9}>
+              {!reduzido && (
+                <animateTransform attributeName="transform" type="translate" from="0 0" to={`0 ${-camada.altura}`}
+                  dur={`${camada.duracao}s`} repeatCount="indefinite" />
+              )}
+              {[0, camada.altura].flatMap((deslocamento) =>
+                camada.bolhas.map((b, i) => (
+                  <circle key={`${deslocamento}-${i}`} cx={b.x} cy={b.y + deslocamento} r={b.r} opacity={b.o} />
+                )),
+              )}
+            </g>
+          </pattern>
+        ))}
       </defs>
       <AreaRevealShape {...props} fill={`url(#${chopp})`} fillOpacity={1} />
       <g pointerEvents="none" aria-hidden="true">
-        <AreaRevealShape {...props} id={undefined} stroke="none" fill={`url(#${bolhas})`} fillOpacity={1} />
+        {CAMADAS.map((_, c) => (
+          <AreaRevealShape key={c} {...props} id={undefined} stroke="none" fill={`url(#${id}-bolhas-${c})`} fillOpacity={1} />
+        ))}
       </g>
     </>
   );
@@ -51,7 +83,7 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
   return (
     <ChartContainer
       config={configuracaoGrafico}
-      className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-area-curve]:drop-shadow-[0_1px_4px_rgba(245,184,46,0.55)]"
+      className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-area-curve]:drop-shadow-[0_1px_2px_rgba(185,82,11,0.35)]"
     >
       <AreaChart accessibilityLayer data={pontos} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
@@ -85,7 +117,7 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
         <Area
           type="monotone"
           dataKey="acumulado"
-          stroke="#fff1c7"
+          stroke="var(--primary)"
           strokeWidth={3}
           fill="var(--color-acumulado)"
           shape={AreaCerveja}
@@ -93,7 +125,7 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
           isAnimationActive="auto"
           animationDuration={380}
           animationMatchBy={acompanharHorario}
-          activeDot={{ r: 4, fill: "#fff1c7", stroke: "var(--primary)" }}
+          activeDot={{ r: 5, fill: "#ffffff", stroke: "var(--primary)", strokeWidth: 2 }}
         />
       </AreaChart>
     </ChartContainer>

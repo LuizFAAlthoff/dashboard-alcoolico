@@ -9,7 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { SeletorEquipe } from "@/components/SeletorEquipe";
 import { comprimirFoto, hora } from "@/lib/cliente";
+import { equipeOficial } from "@/lib/equipes";
 import { miniaturaFoto } from "@/lib/miniaturas";
 import type { Participante, SelfiePerfil } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -37,6 +39,8 @@ export function EditarPerfil({
   const [foto, setFoto] = useState<EdicaoFoto | null>(null);
   const [estado, setEstado] = useState<"pronto" | "processando" | "salvando">("pronto");
   const [erro, setErro] = useState("");
+  // Perfis antigos podem ter uma equipe fora da lista: nesse caso o campo começa vazio e a pessoa escolhe de novo.
+  const [equipe, setEquipe] = useState<string>(equipeOficial(perfil.area) ?? "");
   const ocupado = estado !== "pronto";
   const selfieSelecionada = foto?.tipo === "selfie" ? foto.selfie : null;
   const idSelecionado = foto ? selfieSelecionada?.copoId : perfil.fotoPerfilCopoId;
@@ -53,6 +57,7 @@ export function EditarPerfil({
     setErro("");
     setFoto(null);
     setGaleriaAberta(false);
+    setEquipe(equipeOficial(perfil.area) ?? "");
     setAberto(abrir);
   }
 
@@ -76,7 +81,13 @@ export function EditarPerfil({
   async function enviar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     if (ocupado) return;
+    if (!equipe) {
+      setErro("Escolha sua equipe.");
+      document.getElementById("perfil-equipe")?.focus();
+      return;
+    }
     const dados = new FormData(evento.currentTarget);
+    dados.set("area", equipe);
     if (foto?.tipo === "arquivo") dados.set("foto", foto.blob, "perfil.jpg");
     if (foto?.tipo === "selfie") dados.set("fotoPerfilCopoId", foto.selfie.copoId);
     if (foto?.tipo === "remover") dados.set("removerFoto", "1");
@@ -103,7 +114,7 @@ export function EditarPerfil({
         <DialogDescription>Seu nome, equipe e foto aparecem no painel e no feed.</DialogDescription>
         <form onSubmit={enviar} className="space-y-4" aria-busy={ocupado}>
           <div className="flex items-center gap-3">
-            <Avatar aria-hidden="true" className="size-14 shrink-0 border border-primary/30">
+            <Avatar aria-hidden="true" className="size-14 shrink-0 border border-cerveja/54">
               {previa && <AvatarImage src={previa} alt="" />}
               <AvatarFallback><UserRound className="size-5" /></AvatarFallback>
             </Avatar>
@@ -160,7 +171,7 @@ export function EditarPerfil({
           </div>
           <div className="space-y-2">
             <Label htmlFor="perfil-equipe">Equipe ou área</Label>
-            <Input id="perfil-equipe" name="area" defaultValue={perfil.area} minLength={2} maxLength={40} required disabled={ocupado} aria-describedby="perfil-equipe-ajuda" className="h-11 text-base md:text-base" />
+            <SeletorEquipe id="perfil-equipe" valor={equipe} aoMudar={setEquipe} disabled={ocupado} descricao="perfil-equipe-ajuda" className="h-11" />
             <p id="perfil-equipe-ajuda" className="text-xs text-muted-foreground">Seus copos contam para a equipe selecionada.</p>
           </div>
           {erro && <Alert variant="destructive"><AlertDescription>{erro}</AlertDescription></Alert>}

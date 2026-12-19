@@ -1,12 +1,12 @@
 "use client";
 
-import { BarChart3, Beer, Flame, Images, User } from "lucide-react";
+import { BarChart3, Beer, Flame, House, Images } from "lucide-react";
 import Link from "next/link";
 import type { ComponentType } from "react";
 import { useToken } from "@/lib/cliente";
 import { cn } from "@/lib/utils";
 
-export type AbaInferior = "painel" | "feed" | "copo" | "linha" | "perfil";
+export type AbaInferior = "inicio" | "painel" | "feed" | "copo" | "linha" | "perfil";
 
 type IconeAba = ComponentType<{
   className?: string;
@@ -68,20 +68,20 @@ export function BarraInferior({ atual }: { atual: AbaInferior }) {
   return (
     <nav
       aria-label="Navegação do aplicativo"
-      className="barra-inferior fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.08] bg-[#0c0f16]/92 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] backdrop-blur-xl lg:hidden print:hidden"
+      className="barra-inferior fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/92 shadow-[0_-6px_20px_-12px_rgba(30,42,58,0.18)] backdrop-blur-xl lg:hidden print:hidden"
     >
       <div className="mx-auto grid max-w-[540px] grid-cols-5 items-end gap-0.5 pt-1.5">
+        <Aba
+          href="/inicio"
+          ativa={atual === "inicio"}
+          rotulo="Início"
+          Icone={House}
+        />
         <Aba
           href="/dashboard"
           ativa={atual === "painel"}
           rotulo="Painel"
           Icone={BarChart3}
-        />
-        <Aba
-          href="/feed"
-          ativa={atual === "feed"}
-          rotulo="Feed"
-          Icone={Flame}
         />
 
         <Link
@@ -104,18 +104,17 @@ export function BarraInferior({ atual }: { atual: AbaInferior }) {
         </Link>
 
         <Aba
-          href="/linha-do-tempo"
-          ativa={atual === "linha"}
-          rotulo="Evolução"
-          ariaLabel="Evolução facial"
-          Icone={Images}
+          href="/feed"
+          ativa={atual === "feed"}
+          rotulo="Feed"
+          Icone={Flame}
         />
         <Aba
-          href="/perfil"
-          ativa={atual === "perfil"}
-          rotulo="Perfil"
-          ariaLabel="Meu perfil"
-          Icone={User}
+          href="/linha-do-tempo"
+          ativa={atual === "linha"}
+          rotulo="Timeline"
+          ariaLabel="Linha do tempo"
+          Icone={Images}
         />
       </div>
     </nav>

@@ -145,9 +145,9 @@ function Apresentacao({ dados, previa, retorno }: {
   }
 
   return (
-    <main className="min-h-dvh bg-[#0b0d12] text-foreground">
+    <main className="min-h-dvh bg-background text-foreground">
       <div className="mx-auto grid min-h-dvh w-full max-w-[1600px] grid-rows-[auto_1fr_auto] gap-4 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
-        <header className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+        <header className="flex items-center justify-between gap-2 border-b border-border pb-3">
           <Link href={retorno.href} className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "px-2")}>
             <ArrowLeft aria-hidden="true" /> {retorno.rotulo}
           </Link>
@@ -165,7 +165,7 @@ function Apresentacao({ dados, previa, retorno }: {
             <div className="grid max-w-3xl justify-items-center gap-5 py-4 text-center">
               <p className="text-sm font-semibold tracking-widest text-primary uppercase">Retrospectiva da festa</p>
               <h1 id="titulo-slide" className="text-[clamp(2.3rem,7vw,6rem)] leading-[0.96] font-bold tracking-tight">Da primeira rodada aos créditos</h1>
-              <dl className="grid w-full max-w-xl grid-cols-3 gap-4 border-y border-white/10 py-4">
+              <dl className="grid w-full max-w-xl grid-cols-3 gap-4 border-y border-border py-4">
                 {[
                   ["Copos", num(dados.resumo.copos)],
                   ["Litros", num(dados.resumo.litros, 1)],
@@ -207,7 +207,7 @@ function Apresentacao({ dados, previa, retorno }: {
               <h1 id="titulo-slide" className="text-center text-3xl font-bold tracking-tight sm:text-5xl">Pódio da festa</h1>
               <ol className="grid w-full max-w-4xl gap-3 sm:grid-cols-3">
                 {dados.podio.map((pessoa, posicao) => (
-                  <li key={pessoa.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-primary/30 bg-card p-3 sm:flex-col sm:gap-4 sm:p-6 sm:text-center">
+                  <li key={pessoa.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-cerveja/54 bg-card p-3 sm:flex-col sm:gap-4 sm:p-6 sm:text-center">
                     <MedalhaPosicao posicao={posicao + 1} />
                     <AvatarPessoa foto={pessoa.foto} nome={pessoa.nome} className="size-12 sm:size-20" />
                     <div className="min-w-0">
@@ -229,7 +229,7 @@ function Apresentacao({ dados, previa, retorno }: {
           )}
         </section>
 
-        <footer className="flex flex-wrap items-center justify-center gap-1.5 border-t border-white/10 pt-3 sm:gap-3">
+        <footer className="flex flex-wrap items-center justify-center gap-1.5 border-t border-border pt-3 sm:gap-3">
           <Button size="touch" variant="outline" aria-label="Slide anterior" className="px-2.5" disabled={indice === 0} onClick={() => mover(-1)}>
             <ChevronLeft aria-hidden="true" />
           </Button>
@@ -249,8 +249,8 @@ function Apresentacao({ dados, previa, retorno }: {
 
 function Quadro({ foto, rotulo, ampliada }: { foto: Foto; rotulo?: string; ampliada?: boolean }) {
   return (
-    <figure className="min-w-0 overflow-hidden rounded-xl border border-white/10 bg-card">
-      <picture className="block bg-black/30">
+    <figure className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+      <picture className="block bg-secondary">
         <source media="(min-width: 1024px)" srcSet={foto.foto} />
         <img src={miniaturaFoto(foto.foto, "feed")} alt={`Selfie de ${foto.nome}`} decoding="async"
           className={cn("block w-full object-contain", rotulo || ampliada

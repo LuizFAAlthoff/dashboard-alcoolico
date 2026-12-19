@@ -86,14 +86,14 @@ async function _POST(req: Request) {
     if (!leitura) throw erro;
     if (leitura.registro?.foto !== chave) await descartarFoto(chave);
     if (leitura.registro) {
-      if (leitura.registro.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true);
+      if (leitura.registro.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true, { id, participanteId: eu.id });
       return confirmar(leitura.registro);
     }
     throw erro;
   }
   if (copo?.foto !== chave) await descartarFoto(chave);
   if (copo) {
-    if (copo.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true);
+    if (copo.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true, { id, participanteId: eu.id });
     return confirmar(copo);
   }
   if ((await db.ajustes()).encerradaEm) return festaEncerrada();

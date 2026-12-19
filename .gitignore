@@ -45,3 +45,6 @@ next-env.d.ts
 
 # dados locais de desenvolvimento (banco JSON e selfies)
 /.data
+
+# Backup local do feed de produção (fotos de pessoas reais)
+/backup-producao

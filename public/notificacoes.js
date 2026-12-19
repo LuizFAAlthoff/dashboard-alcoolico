@@ -2,7 +2,7 @@ self.addEventListener("install", (evento) => evento.waitUntil(self.skipWaiting()
 self.addEventListener("activate", (evento) => evento.waitUntil(self.clients.claim()));
 
 function caminhoAviso(destino) {
-  if (destino === "/dashboard" || destino === "/retrospectiva") return destino;
+  if (destino === "/dashboard" || destino === "/inicio" || destino === "/retrospectiva") return destino;
   return "/feed";
 }
 

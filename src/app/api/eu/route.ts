@@ -1,6 +1,7 @@
 import { perfilEhAdmin } from "@/lib/acesso-admin";
 import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
+import { equipeOficial } from "@/lib/equipes";
 import { apagarFotos, salvarFoto } from "@/lib/fotos";
 import { calcularDashboard, chaveArea, fotoPerfilPublica, selfiePublica } from "@/lib/stats";
 import type { Participante, SelfiePerfil } from "@/lib/types";
@@ -64,9 +65,9 @@ async function _PATCH(req: Request) {
 
   const form = await req.formData().catch(() => null);
   const nome = limparTexto(form?.get("nome"), 40);
-  const area = limparTexto(form?.get("area"), 40);
+  const area = equipeOficial(limparTexto(form?.get("area"), 40));
   if (nome.length < 2) return Response.json({ erro: "Informe seu nome." }, { status: 400 });
-  if (area.length < 2) return Response.json({ erro: "Informe sua equipe ou área." }, { status: 400 });
+  if (!area) return Response.json({ erro: "Escolha sua equipe na lista." }, { status: 400 });
 
   const arquivo = form?.get("foto");
   const copoSelecionado = form?.get("fotoPerfilCopoId");

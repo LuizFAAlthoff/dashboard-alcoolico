@@ -1,35 +1,43 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* O tema é sempre claro: as variantes dark: dos componentes shadcn só valem com a
+   classe .dark explícita, que o app não usa (não seguem o modo escuro do aparelho). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #0b0d12;
-  --foreground: #e8eaf0;
-  --card: #141821;
+  /* Lager de praia: branco quente, areia, dourado de chope e tinta azul-marinho. */
+  --background: #fffbf2;
+  --foreground: #1e2a3a;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --secondary: #1b202b;
+  --secondary: #fff3d9;
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --muted-foreground: #a0a8ba;
+  --muted-foreground: #6e5b3e;
   --accent: var(--secondary);
   --accent-foreground: var(--foreground);
-  --primary: #f5b82e;
-  --primary-foreground: var(--background);
+  --primary: #b9520b;
+  --primary-foreground: #ffffff;
   --ring: var(--primary);
-  --border: #252b38;
-  --input: #707a8e;
-  --chart-1: #c88a1a;
-  --destructive: #b4233a;
+  --border: #eedfc0;
+  --input: #9a8560;
+  --chart-1: #e8960f;
+  --destructive: #b91c1c;
   --destructive-foreground: #fff;
-  --success: #73d6ac;
-  --error: #ffa4af;
+  --success: #15803d;
+  --error: #b91c1c;
   --radius: 0.75rem;
-  --beer-deep: #b45309;
-  --beer-mid: #e08e0b;
-  --beer-bright: #f5b82e;
-  --beer-foam-1: #fffbeb;
-  --beer-foam-2: #fef3c7;
+  --tinta: #1e2a3a;
+  --tinta-suave: #2c3c52;
+  --areia: #fff3d9;
+  --beer-deep: #c2700c;
+  --beer-mid: #e8960f;
+  --beer-bright: #f2a516;
+  --beer-foam-1: #fffdf7;
+  --beer-foam-2: #fdf0d2;
 }
 
 @theme inline {
@@ -58,11 +66,14 @@
   --radius-md: 0.5rem;
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 0.25rem);
-  --color-painel: #141821;
-  --color-borda: #252b38;
-  --color-suave: #8b93a7;
-  --color-cerveja: #f5b82e;
-  --color-espuma: #fff4d6;
+  --color-painel: var(--card);
+  --color-borda: var(--border);
+  --color-suave: var(--muted-foreground);
+  --color-cerveja: var(--beer-bright);
+  --color-espuma: var(--beer-foam-2);
+  --color-tinta: var(--tinta);
+  --color-areia: var(--areia);
+  --font-display: var(--font-bricolage);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -74,6 +85,7 @@ body {
 }
 
 html {
+  color-scheme: light;
   scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -86,6 +98,13 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-bricolage), var(--font-geist-sans), system-ui, sans-serif;
+  letter-spacing: -0.01em;
+}
+
 @layer components {
 /* Barra fixa inferior mobile (safe-area + indicador Material 3 + FAB circular) */
 .barra-inferior {
@@ -95,8 +114,8 @@ button {
 }
 
 .barra-inferior__aba[aria-current="page"] .barra-inferior__pill {
-  background: color-mix(in oklab, var(--primary) 16%, transparent);
-  color: var(--primary);
+  background: color-mix(in oklab, var(--beer-bright) 26%, transparent);
+  color: var(--tinta);
 }
 
 .barra-inferior__fab {
@@ -105,20 +124,18 @@ button {
   width: 3rem;
   height: 3rem;
   border-radius: 9999px;
-  background: linear-gradient(180deg, #fad05a 0%, #f5b82e 48%, #d9820b 100%);
-  color: #0b0d12;
+  background: var(--beer-bright);
+  color: var(--tinta);
   box-shadow:
-    0 0 0 4px #0c0f16,
-    0 8px 20px -4px rgba(245, 184, 46, 0.5),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.45);
+    0 0 0 4px var(--card),
+    0 8px 18px -6px rgba(194, 112, 12, 0.45);
 }
 
 .barra-inferior__hero-link[aria-current="page"] .barra-inferior__fab {
   box-shadow:
-    0 0 0 3px #0c0f16,
-    0 0 0 5px rgba(245, 184, 46, 0.8),
-    0 8px 22px -4px rgba(245, 184, 46, 0.58),
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.45);
+    0 0 0 3px var(--card),
+    0 0 0 5px var(--tinta),
+    0 8px 20px -6px rgba(194, 112, 12, 0.5);
 }
 
 /* Controle segmentado deslizante com CSS Anchor Positioning */
@@ -127,7 +144,7 @@ button {
   isolation: isolate;
   anchor-scope: --seg-active;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border);
   padding: 0.25rem;
   gap: 0.25rem;
 }
@@ -138,8 +155,8 @@ button {
   z-index: 0;
   pointer-events: none;
   border-radius: 9999px;
-  background: #eef1f7;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+  background: var(--tinta);
+  box-shadow: 0 2px 6px rgba(30, 42, 58, 0.25);
   position-anchor: --seg-active;
   inset-block-start: anchor(top);
   inset-block-end: anchor(bottom);
@@ -170,8 +187,8 @@ button {
   }
 
   .segmented-item:is([aria-pressed="true"], [aria-selected="true"], [data-active]) {
-    background: #eef1f7;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+    background: var(--tinta);
+    box-shadow: 0 2px 6px rgba(30, 42, 58, 0.25);
   }
 
   @media (forced-colors: active) {
@@ -268,10 +285,10 @@ button {
   min-width: 0;
   min-height: 54px;
   padding: 0.625rem 0.9rem 0.625rem 1.05rem;
-  border: 1.5px solid rgba(245, 184, 46, 0.5);
+  border: 1.5px solid var(--tinta);
   border-radius: 0.875rem;
-  background: linear-gradient(180deg, #181e2c 0%, #111520 100%);
-  color: #f8fafc;
+  background: linear-gradient(180deg, var(--tinta-suave) 0%, var(--tinta) 100%);
+  color: #fffbf2;
   font-weight: 700;
   font-size: 1rem;
   line-height: 1.2;
@@ -286,9 +303,9 @@ button {
   justify-content: space-between;
   gap: 0.65rem;
   box-shadow:
-    0 12px 26px -14px rgba(0, 0, 0, 0.75),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+    0 10px 22px -14px rgba(30, 42, 58, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
   transition:
     border-color 220ms ease,
     box-shadow 220ms ease,
@@ -303,7 +320,7 @@ button {
 
 .btn-chopp[data-ready="true"] {
   --fill-y: 64%;
-  border-color: rgba(245, 184, 46, 0.78);
+  border-color: var(--tinta);
 }
 
 .btn-chopp:disabled,
@@ -463,7 +480,7 @@ button {
   align-items: center;
   gap: 0.6rem;
   min-width: 0;
-  color: #f8fafc;
+  color: #fffbf2;
   transition: color 180ms ease;
 }
 
@@ -481,7 +498,7 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   letter-spacing: -0.01em;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 1px 2px rgba(15, 23, 34, 0.6);
 }
 
 .btn-chopp__badge {
@@ -492,9 +509,9 @@ button {
   height: 1.95rem;
   padding: 0 0.55rem;
   border-radius: 0.55rem;
-  background: rgba(11, 13, 18, 0.82);
-  border: 1px solid rgba(255, 244, 214, 0.24);
-  color: #fff4d6;
+  background: rgba(30, 42, 58, 0.88);
+  border: 1px solid rgba(255, 243, 217, 0.3);
+  color: #fff3d9;
   font-size: 0.85rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -510,16 +527,16 @@ button {
   --foam-scale: 1.32;
   border-color: var(--beer-bright);
   box-shadow:
-    0 12px 28px -10px rgba(245, 184, 46, 0.55),
+    0 12px 26px -12px rgba(194, 112, 12, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .btn-chopp[data-state="done"] {
   --foam-scale: 1.16;
-  border-color: #fde68a;
+  border-color: var(--beer-deep);
   box-shadow:
-    0 0 0 3px rgba(245, 184, 46, 0.24),
-    0 16px 36px -12px rgba(245, 184, 46, 0.68),
+    0 0 0 3px rgba(242, 165, 22, 0.3),
+    0 14px 30px -12px rgba(194, 112, 12, 0.6),
     inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
@@ -529,7 +546,7 @@ button {
 .btn-chopp[data-state="pouring"] .btn-chopp__icon,
 .btn-chopp[data-state="done"] .btn-chopp__icon,
 .btn-chopp:not(:disabled):active .btn-chopp__icon {
-  color: #0b0d12;
+  color: var(--tinta);
 }
 
 .btn-chopp[data-state="pouring"] .btn-chopp__label,
@@ -782,4 +799,62 @@ button {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* Copo grande da tela inicial (Esperado × Real) */
+.copo-grande__nivel,
+.copo-grande__marca {
+  transform-box: view-box;
+}
+
+.copo-grande__bolha {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .copo-grande__nivel,
+  .copo-grande__marca {
+    transition: transform 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .copo-grande__bolha {
+    animation: copo-grande-bolha 3.4s ease-in infinite;
+  }
+
+  .copo-grande__espuma {
+    animation: copo-grande-espuma 4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes copo-grande-bolha {
+  0% { opacity: 0; transform: translateY(0); }
+  15% { opacity: 0.7; }
+  85% { opacity: 0.5; }
+  100% { opacity: 0; transform: translateY(var(--subida)); }
+}
+
+@keyframes copo-grande-espuma {
+  from { transform: translateX(0); }
+  to { transform: translateX(-6px); }
+}
+
+/* Linha do tempo: troca de fotos na apresentação com fade cruzado. */
+@keyframes chopp-foto-entra {
+  from { opacity: 0; transform: scale(1.015); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes chopp-foto-sai {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.foto-entra {
+  animation: chopp-foto-entra 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.foto-sai {
+  animation: chopp-foto-sai 700ms ease both;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .foto-entra { animation: none; }
+  .foto-sai { animation: none; opacity: 0; }
 }

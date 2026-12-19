@@ -10,30 +10,28 @@ import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { LinkBotaoChopp } from "@/components/BotaoChopp";
 import {
-  IconeAreaSedenta,
+  BarrisEstoque,
   IconeCopos,
-  IconeEmbalado,
   IconeEstoque,
-  IconeLider,
   IconeLitros,
   IconeMedia,
   IconeParticipantes,
   IconeRitmo,
   IconeUltimaRodada,
   LogoChoppBi,
-  MedalhaPosicao,
 } from "@/components/IconesChopp";
+import { LinkPerfil } from "@/components/LinkPerfil";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
-import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { hora, lerResposta, num, useToken } from "@/lib/cliente";
-import { HORARIO_FESTA, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "@/lib/config";
+import { lerResposta, num, useToken } from "@/lib/cliente";
+import { HORARIO_FESTA, RESERVA_LITROS } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
+import { PerguntasTematicas } from "./PerguntasTematicas";
 import { cn } from "@/lib/utils";
 
 const GraficoConsumo = dynamic(() => import("./GraficoConsumo"), { ssr: false, loading: EspacoGrafico });
@@ -70,13 +68,6 @@ function calcularPrevisaoEstoque(kpis: Dashboard["kpis"], agora: string): Previs
     horario: kpis.fimPrevisto,
     data: data === diaBrasilia.format(instante) ? undefined : data,
   };
-}
-
-function progressoPrevisao(kpis: Dashboard["kpis"]) {
-  const registros = kpis.registrosNaJanela;
-  return kpis.estoqueRestanteL > 0 && registros > 0 && registros < MIN_REGISTROS_PREVISAO
-    ? `${registros} de ${MIN_REGISTROS_PREVISAO} registros em ${JANELA_RITMO_MIN} min`
-    : null;
 }
 
 export default function Painel() {
@@ -228,31 +219,8 @@ export default function Painel() {
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <LogoChoppBi className="size-8 shrink-0 sm:size-10" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 text-xs text-muted-foreground sm:text-sm">
-              <h1 className="text-lg/6 font-bold tracking-tight text-foreground sm:text-2xl/7">CHOPP BI</h1>
-              <span
-                role="status"
-                className={cn(
-                  "inline-flex items-center gap-1.5 font-medium",
-                  offline ? "text-error" : dados && "text-success",
-                )}
-              >
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {semConvite ? "Acesso pelo convite" : dados?.ajustes.encerradaEm ? "Encerrada" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
-              </span>
-              {dados && (
-                <time className="hidden tabular-nums 2xl:inline" dateTime={dados.agora}>
-                  Atualizado às {hora(dados.agora)}
-                </time>
-              )}
-            </div>
-            <p className="text-xs leading-4 text-muted-foreground sm:text-sm">
-              {diaBrasilia.format(inicioFesta)} ·{" "}
-              <time dateTime={HORARIO_FESTA.inicio}>{rotuloHorario(inicioFesta)}</time>
-              {"–"}<time dateTime={HORARIO_FESTA.fim}>{rotuloHorario(fimFesta)}</time>
-            </p>
-          </div>
+          <h1 className="text-lg/6 font-bold tracking-tight text-foreground sm:text-2xl/7">CHOPP BI</h1>
+          {offline && <span role="status" className="text-xs font-medium text-error sm:text-sm">Sem conexão</span>}
         </div>
 
         <div className="hidden flex-wrap items-center justify-end gap-3 lg:flex">
@@ -302,6 +270,7 @@ export default function Painel() {
             )}
           </Button>
         </div>
+        {!modoTelao && <LinkPerfil />}
       </header>
 
       {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
@@ -311,7 +280,7 @@ export default function Painel() {
       {eu && !modoTelao && (
         <Link
           href="/perfil"
-          className="hidden min-h-11 items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.08] px-3.5 py-2 text-sm transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:flex"
+          className="hidden min-h-11 items-center justify-between gap-3 rounded-xl border border-cerveja/54 bg-cerveja/[0.128] px-3.5 py-2 text-sm transition-colors hover:border-cerveja/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:flex"
         >
           <span className="min-w-0 truncate">
             <strong className="font-semibold text-foreground">Você ({eu.nome}):</strong>{" "}
@@ -337,20 +306,11 @@ export default function Painel() {
             aria-label="Resumo de consumo"
             className="order-1 grid min-w-0 grid-cols-2 gap-3 xl:col-span-2"
           >
-            <Metrica
-              titulo="Copos registrados"
-              valor={num(dados.kpis.copos)}
-              icone={<IconeCopos />}
-            />
-            <Metrica
-              titulo="Litros consumidos"
-              valor={num(dados.kpis.litros, 1)}
-              unidade="L"
-              icone={<IconeLitros />}
-            />
+            <MetricaDestaque titulo="Copos registrados" valor={num(dados.kpis.copos)} icone={<IconeCopos />} />
+            <MetricaDestaque titulo="Litros consumidos" valor={num(dados.kpis.litros, 1)} unidade="L" icone={<IconeLitros />} />
           </section>
 
-          <BarrilMobile dados={dados} percentual={percentualEstoque} critico={estoqueCritico} />
+          <BarrilMobile dados={dados} critico={estoqueCritico} />
           <PodioMobile dados={dados.ranking} meuId={meuId} />
 
           {/* No desktop, a previsão ocupa duas colunas na faixa de indicadores. */}
@@ -375,14 +335,14 @@ export default function Painel() {
             <Metrica
               titulo="Participantes"
               valor={num(dados.kpis.participantes)}
-              detalhe={`${num(dados.kpis.ativos)} ${dados.kpis.ativos === 1 ? "ativo na última hora" : "ativos na última hora"}`}
+              unidade="pessoas"
               icone={<IconeParticipantes />}
             />
             <CardEstoque
               kpis={dados.kpis}
               agora={dados.agora}
-              percentual={percentualEstoque}
               critico={estoqueCritico}
+              reserva={dados.ajustes.reservaLiberada}
             />
           </section>
 
@@ -393,12 +353,12 @@ export default function Painel() {
               <div className="hidden gap-4 lg:grid lg:grid-cols-2">
                 <Card
                   role="region"
-                  aria-labelledby="copos-por-area"
+                  aria-labelledby="consumo-por-time"
                   className="min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(4)]"
                 >
                   <CardHeader>
-                    <h2 id="copos-por-area" className="text-base font-semibold tracking-tight">
-                      Copos por área
+                    <h2 id="consumo-por-time" className="text-base font-semibold tracking-tight">
+                      Consumo por time
                     </h2>
                   </CardHeader>
                   <CardContent>
@@ -406,7 +366,7 @@ export default function Painel() {
                   </CardContent>
                 </Card>
 
-                <CardInsights dados={dados} headingId="insights-desktop" />
+                <PerguntasTematicas dados={dados} headingId="perguntas-desktop" />
               </div>
             </div>
 
@@ -433,14 +393,14 @@ export default function Painel() {
           <div className="order-5 min-w-0 space-y-3 lg:hidden">
             <Card role="region" aria-labelledby="areas-mobile" className="min-w-0 border border-border ring-0">
               <CardHeader>
-                <h2 id="areas-mobile" className="text-lg leading-6 font-semibold tracking-tight">Copos por área</h2>
+                <h2 id="areas-mobile" className="text-lg leading-6 font-semibold tracking-tight">Consumo por time</h2>
               </CardHeader>
               <CardContent>
                 <RankingAreas dados={dados.areas} />
               </CardContent>
             </Card>
             <IndicadoresMobile kpis={dados.kpis} />
-            <CardInsights dados={dados} headingId="insights-mobile" />
+            <PerguntasTematicas dados={dados} headingId="perguntas-mobile" />
           </div>
         </div>
       ) : offline ? (
@@ -477,74 +437,72 @@ export default function Painel() {
   );
 }
 
-const classeCardMetrica = "relative isolate min-h-24 min-w-0 justify-between gap-1 overflow-hidden border border-border bg-gradient-to-b from-white/[0.028] to-transparent ring-0 [--card-spacing:--spacing(3)] sm:min-h-28 sm:[--card-spacing:--spacing(3.5)] xl:min-h-32";
+const classeCardMetrica = "relative isolate min-h-24 min-w-0 justify-between gap-1 overflow-hidden border border-border bg-card ring-0 [--card-spacing:--spacing(3)] sm:min-h-28 sm:[--card-spacing:--spacing(3.5)] xl:min-h-32";
 
-function BarrilMobile({ dados, percentual, critico }: { dados: Dashboard; percentual: number; critico: boolean }) {
+function BarrilMobile({ dados, critico }: { dados: Dashboard; critico: boolean }) {
   const { kpis } = dados;
-  const esgotado = kpis.estoqueRestanteL <= 0;
-  const previsao = calcularPrevisaoEstoque(kpis, dados.agora);
-  const progresso = progressoPrevisao(kpis);
-
   return (
-    <Card role="region" aria-labelledby="estoque-mobile" className={cn(
-      "order-2 min-w-0 gap-0 border bg-gradient-to-br ring-0 [--card-spacing:--spacing(3)] lg:hidden",
-      critico ? "border-error/45 from-error/10 to-card" : "border-primary/35 from-primary/10 to-card",
-    )}>
-      <CardContent className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:gap-4">
-        <div
-          role="progressbar"
-          aria-label="Percentual do estoque restante"
-          aria-valuenow={Number(percentual.toFixed(1))}
-          aria-valuetext={`${num(kpis.estoqueRestanteL, 1)} de ${num(kpis.estoqueLitros)} litros`}
-          className="relative isolate h-[58px] w-[88px] overflow-hidden rounded-[26%/40%] border-2 border-[#87919f] bg-[#1a2029] shadow-[inset_0_3px_6px_#000a,0_4px_10px_#0004] sm:h-[68px] sm:w-[114px]"
-        >
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/30" />
-          <div
-            aria-hidden="true"
-            className={cn(
-              "absolute inset-x-0 bottom-0 overflow-hidden transition-[height] duration-500 ease-out motion-reduce:transition-none",
-              critico ? "bg-gradient-to-t from-[#9a3525] to-[#f58857]" : "bg-gradient-to-t from-[#a34d13] via-[#d68517] to-[#ffc452]",
-            )}
-            style={{ height: `${percentual}%` }}
-          >
-            <div className="absolute inset-x-0 top-0 h-1 border-b border-white/40 bg-amber-100/80" />
-            <div className="absolute bottom-2 left-[38%] size-1 rounded-full border border-amber-100/60" />
-            <div className="absolute right-[35%] bottom-4 size-1.5 rounded-full border border-amber-100/55" />
-          </div>
-          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-[17%] w-1.5 border-x border-[#bac5d2]/70 bg-gradient-to-b from-[#8b96a6] via-[#414d5c] to-[#707d8f] shadow-[1px_0_4px_#0008]" />
-          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-[17%] w-1.5 border-x border-[#bac5d2]/70 bg-gradient-to-b from-[#8b96a6] via-[#414d5c] to-[#707d8f] shadow-[-1px_0_4px_#0008]" />
-        </div>
-        <div className="min-w-0 space-y-1">
-          <h2 id="estoque-mobile" className={cn("text-xs font-semibold", critico ? "text-error" : "text-primary")}>
-            {critico && !esgotado ? "Estoque baixo" : "Estoque de chopp"}
-          </h2>
-          <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground tabular-nums">
-            <strong className={cn("text-2xl/7 font-semibold tracking-tight text-foreground", esgotado && "text-error")}>
-              {num(kpis.estoqueRestanteL, 1)} L
-            </strong>
-            <span>de {num(kpis.estoqueLitros)} L</span>
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {previsao.horario ? (
-              <>Fim previsto <time dateTime={previsao.horario} className="font-medium text-foreground">
-                {previsao.data && `${previsao.data}, `}{previsao.texto}
-              </time></>
-            ) : <span className={cn(previsao.duraAteOFim && "font-medium text-success")}>{previsao.texto}</span>}
-          </p>
-          {progresso && <p className="text-[11px] text-muted-foreground">{progresso}</p>}
-          {dados.ajustes.reservaLiberada && (
-            <p className="text-[11px] text-muted-foreground">Reserva de {RESERVA_LITROS} L liberada</p>
-          )}
-        </div>
+    <Card role="region" aria-labelledby="estoque-mobile" className="order-2 min-w-0 gap-0 border border-border bg-card ring-0 [--card-spacing:--spacing(3.5)] lg:hidden">
+      <CardContent>
+        <ConteudoEstoque id="estoque-mobile" kpis={kpis} agora={dados.agora} critico={critico} reserva={dados.ajustes.reservaLiberada}
+          lateral={<BarrisEstoque restante={kpis.estoqueRestanteL} total={kpis.estoqueLitros} className="max-w-56 flex-1 gap-[clamp(0.25rem,1.5vw,0.5rem)]" />}
+        />
       </CardContent>
     </Card>
   );
 }
 
-const lugaresPodio = [
-  "col-start-2 border-primary/45 bg-gradient-to-t from-primary/20 to-primary/[0.04] pt-5",
-  "col-start-1 border-slate-300/25 bg-gradient-to-t from-slate-300/10 to-transparent pt-3",
-  "col-start-3 border-orange-400/25 bg-gradient-to-t from-orange-400/10 to-transparent pt-3",
+/** Título, litros restantes e barra do estoque; o fim previsto só aparece quando há um horário calculado. */
+function ConteudoEstoque({
+  id,
+  kpis,
+  agora,
+  critico,
+  reserva,
+  lateral,
+}: {
+  id: string;
+  kpis: Dashboard["kpis"];
+  agora: string;
+  critico: boolean;
+  reserva?: boolean;
+  /** Elemento mostrado à direita do número (a fileira de barris no mobile). */
+  lateral?: ReactNode;
+}) {
+  const esgotado = kpis.estoqueRestanteL <= 0;
+  const previsao = calcularPrevisaoEstoque(kpis, agora);
+  return (
+    <div className="min-w-0 flex-1 space-y-1.5">
+      <h2 id={id} className={cn("text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm", critico && "font-semibold text-error")}>
+        {esgotado ? "Estoque esgotado" : critico ? "Estoque baixo" : "Estoque de chopp"}
+      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-baseline gap-x-1.5 whitespace-nowrap tabular-nums">
+          <strong className={cn("font-display text-[clamp(1.6rem,8.5vw,2.75rem)] leading-none font-bold tracking-tight xl:text-[2.5rem]", esgotado && "text-error")}>
+            {num(kpis.estoqueRestanteL, 1)}
+          </strong>
+          <span className="text-xs font-semibold text-muted-foreground sm:text-base">de {num(kpis.estoqueLitros)} L</span>
+        </p>
+        {lateral}
+      </div>
+      {(previsao.horario || reserva) && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {previsao.horario && (
+            <>Fim previsto <time dateTime={previsao.horario} className="font-medium text-foreground">{previsao.data && `${previsao.data}, `}{previsao.texto}</time></>
+          )}
+          {previsao.horario && reserva && " · "}
+          {reserva && `Reserva de ${RESERVA_LITROS} L liberada`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Ordem visual do pódio (2º, 1º, 3º) e altura de cada degrau. */
+const degrausPodio = [
+  { coluna: "col-start-2", altura: "h-20" },
+  { coluna: "col-start-1", altura: "h-14" },
+  { coluna: "col-start-3", altura: "h-10" },
 ];
 
 function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: string }) {
@@ -560,54 +518,44 @@ function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: st
       <CardContent className="space-y-2.5">
         {pessoas.length ? (
           <>
-            <ol className="grid grid-cols-3 items-end gap-2 pt-1">
+            <ol className="grid grid-cols-3 items-end gap-1.5">
               {pessoas.slice(0, 3).map((pessoa, indice) => {
                 const souEu = pessoa.id === meuId;
-                const classe = cn(
-                  "row-start-1 min-w-0 rounded-xl border px-1.5 pb-2 text-center",
-                  lugaresPodio[indice],
-                );
+                const { coluna, altura } = degrausPodio[indice];
                 const identidade = (
-                  <>
-                    <div className="relative mx-auto w-fit">
-                      {indice === 0 && (
-                        <span className="pointer-events-none absolute -top-4 left-1/2 z-10 -translate-x-1/2">
-                          <IconeLider className="size-7" />
-                        </span>
-                      )}
-                      <Retrato src={pessoa.foto} nome={pessoa.nome}
-                        className={cn(
-                          "size-11 border border-white/35 sm:size-14",
-                          indice === 0 && "size-14 border-primary/80 sm:size-17",
-                        )}
-                      />
-                      <span className="absolute right-0 -bottom-1 rounded-full bg-background">
-                        <MedalhaPosicao posicao={indice + 1} />
-                      </span>
-                    </div>
-                    <span className="sr-only">{indice + 1}º lugar. </span>
-                    <p className="mt-2 line-clamp-2 min-h-8 wrap-anywhere text-xs/4 font-semibold sm:text-sm/4">{pessoa.nome}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
+                  <div className="px-1 pb-2 text-center">
+                    <Retrato src={pessoa.foto} nome={pessoa.nome}
+                      className={cn("mx-auto size-12 sm:size-14", indice === 0 && "size-16 sm:size-18")}
+                    />
+                    <p className="mt-1.5 line-clamp-2 wrap-anywhere text-xs/4 font-semibold sm:text-sm/4">{pessoa.nome}</p>
+                    <p className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums sm:text-xs">
                       <strong className="font-semibold text-foreground">{num(pessoa.copos)}</strong>{" "}
-                      {pessoa.copos === 1 ? "copo" : "copos"}
+                      {pessoa.copos === 1 ? "copo" : "copos"} · {num(pessoa.litros, 1)} L
                     </p>
                     {souEu && <p className="text-[11px] font-medium text-primary">Você</p>}
-                  </>
+                  </div>
                 );
                 return (
-                  <li key={pessoa.id} className={classe}>
+                  <li key={pessoa.id} className={cn("row-start-1 flex min-w-0 flex-col justify-end", coluna)}>
+                    <span className="sr-only">{indice + 1}º lugar. </span>
                     {pessoa.selfie ? (
                       <Link href={`/linha-do-tempo#participante-${pessoa.id}`}
                         className="block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                         {identidade}
                       </Link>
                     ) : identidade}
+                    <div aria-hidden="true" className={cn(
+                      "flex items-start justify-center rounded-t-lg border border-b-0 border-border bg-secondary pt-1.5 font-display text-2xl leading-none font-bold text-foreground",
+                      altura,
+                    )}>
+                      {indice + 1}
+                    </div>
                   </li>
                 );
               })}
             </ol>
             {minhaPosicao > 3 && (
-              <p className="rounded-lg border border-primary/25 bg-primary/[0.07] px-2.5 py-1.5 text-xs tabular-nums">
+              <p className="rounded-lg border border-cerveja/45 bg-cerveja/[0.112] px-2.5 py-1.5 text-xs tabular-nums">
                 Você está em <strong className="text-primary">{num(minhaPosicao)}º lugar</strong>
               </p>
             )}
@@ -633,16 +581,16 @@ function IndicadoresMobile({ kpis }: { kpis: Dashboard["kpis"] }) {
   const indicadores = [
     { titulo: "Ritmo atual", valor: num(kpis.ritmoHora), detalhe: "copos/h", icone: <IconeRitmo /> },
     { titulo: "Média por bebedor", valor: num(kpis.mediaPorPessoa, 1), detalhe: "copos", icone: <IconeMedia /> },
-    { titulo: "Participantes", valor: num(kpis.participantes), detalhe: `${num(kpis.ativos)} ${kpis.ativos === 1 ? "ativo" : "ativos"} na hora`, icone: <IconeParticipantes /> },
+    { titulo: "Participantes", valor: num(kpis.participantes), detalhe: "pessoas", icone: <IconeParticipantes /> },
   ];
   return (
     <Card role="region" aria-label="Outros indicadores" className="border border-border ring-0 [--card-spacing:--spacing(3)]">
-      <CardContent className="grid grid-cols-3 gap-2">
+      <CardContent className="grid grid-cols-3 divide-x divide-border">
         {indicadores.map(({ titulo, valor, detalhe, icone }) => (
-          <div key={titulo} className="relative isolate min-w-0 overflow-hidden">
-            <IlustracaoMetrica icone={icone} compacta />
-            <p className="min-h-8 text-xs text-muted-foreground">{titulo}</p>
-            <p className="text-xl/7 font-semibold tabular-nums">{valor}</p>
+          <div key={titulo} className="flex min-w-0 flex-col items-center px-1.5 text-center">
+            <span aria-hidden="true" className="mb-1.5 [&_svg]:size-8">{icone}</span>
+            <p className="flex min-h-8 items-center text-xs/4 text-muted-foreground">{titulo}</p>
+            <p className="mt-1 font-display text-2xl/7 font-bold tabular-nums">{valor}</p>
             <p className="text-[11px] text-muted-foreground">{detalhe}</p>
           </div>
         ))}
@@ -656,12 +604,30 @@ function IlustracaoMetrica({ icone, compacta = false }: { icone: ReactNode; comp
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute inset-y-1 right-0 -z-10 w-3/5 select-none [mask-image:linear-gradient(125deg,transparent,black_60%)] lg:[mask-image:linear-gradient(to_right,transparent,black_38%)] [&_img]:size-full [&_img]:object-right",
-        compacta ? "max-w-20 opacity-30" : "max-w-40 opacity-40 lg:right-1 lg:opacity-55",
+        "pointer-events-none select-none",
+        compacta ? "mb-1 block [&_svg]:size-6" : "absolute right-3 bottom-3 [&_svg]:size-10 sm:right-3.5 sm:bottom-3.5 sm:[&_svg]:size-11",
       )}
     >
       {icone}
     </span>
+  );
+}
+
+/** Big number com o ícone colado ao número (sem área vazia em volta). */
+function MetricaDestaque({ titulo, valor, unidade, icone }: { titulo: string; valor: string; unidade?: string; icone: ReactNode }) {
+  return (
+    <Card className="min-w-0 gap-1.5 border border-border bg-card ring-0 [--card-spacing:--spacing(3.5)]">
+      <CardHeader>
+        <p className="text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm">{titulo}</p>
+      </CardHeader>
+      <CardContent className="flex items-center justify-between gap-2">
+        <p className="flex min-w-0 items-baseline gap-1 font-display text-[clamp(1.6rem,8.5vw,2.75rem)] leading-none font-bold tracking-tight whitespace-nowrap tabular-nums xl:text-[2.5rem]">
+          <span>{valor}</span>
+          {unidade && <span className="text-xs font-semibold text-muted-foreground sm:text-base">{unidade}</span>}
+        </p>
+        <span aria-hidden="true" className="shrink-0 [&_svg]:size-[clamp(2.25rem,11vw,3rem)]">{icone}</span>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -685,7 +651,7 @@ function Metrica({
         <p className="text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm">{titulo}</p>
       </CardHeader>
       <CardContent className="space-y-0.5">
-        <div className="flex flex-wrap items-baseline gap-x-1.5 text-2xl/8 font-semibold tracking-tight tabular-nums sm:text-3xl/9">
+        <div className="flex flex-wrap items-baseline gap-x-1.5 pr-12 font-display text-2xl/8 font-bold tracking-tight tabular-nums sm:text-3xl/9">
           <span className="wrap-anywhere">{valor}</span>
           {unidade && <span className="text-xs font-medium text-muted-foreground sm:text-sm">{unidade}</span>}
         </div>
@@ -698,74 +664,19 @@ function Metrica({
 function CardEstoque({
   kpis,
   agora,
-  percentual,
   critico,
+  reserva,
 }: {
   kpis: Dashboard["kpis"];
   agora: string;
-  percentual: number;
   critico: boolean;
+  reserva?: boolean;
 }) {
-  const esgotado = kpis.estoqueRestanteL <= 0;
-  const previsao = calcularPrevisaoEstoque(kpis, agora);
-  const progresso = progressoPrevisao(kpis);
-
   return (
-    <Card
-      role="region"
-      aria-labelledby="estoque"
-      className={cn(
-        classeCardMetrica,
-        "lg:col-span-2 lg:gap-2 lg:from-primary/[0.13] lg:to-primary/[0.025]",
-        critico
-          ? "lg:border-error/55 lg:from-error/[0.12] lg:to-error/[0.025]"
-          : "lg:border-primary/55",
-      )}
-    >
-      <IlustracaoMetrica icone={critico ? <IconeUltimaRodada className="opacity-65" /> : <IconeEstoque className="opacity-65" />} />
-      <CardHeader>
-        <h2 id="estoque" className={cn(
-          "text-sm leading-4 text-muted-foreground lg:font-semibold",
-          critico ? "lg:text-error" : "lg:text-primary",
-        )}>
-          Previsão de fim do estoque
-        </h2>
-      </CardHeader>
-      <CardContent className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-end lg:gap-3">
-        <div className="min-w-0 space-y-1">
-          <p className={cn(
-            "font-semibold tracking-tight tabular-nums",
-            previsao.horario ? "text-2xl/8 lg:text-4xl/10 2xl:text-5xl/12" : "text-xl/7 lg:text-2xl/8 2xl:text-3xl/9",
-            esgotado && "text-error",
-            previsao.duraAteOFim && "text-success",
-          )}>
-            {previsao.horario ? (
-              <time dateTime={previsao.horario} className="flex flex-wrap items-baseline gap-x-2">
-                {previsao.texto}
-                {previsao.data && <span className="text-sm font-medium text-muted-foreground">{previsao.data}</span>}
-              </time>
-            ) : previsao.texto}
-          </p>
-          {kpis.fimPrevisto && !esgotado && <p className="text-xs text-muted-foreground">Ritmo dos últimos {JANELA_RITMO_MIN} min</p>}
-          {progresso && <p className="text-xs text-muted-foreground">{progresso}</p>}
-        </div>
-        <div className="min-w-0 space-y-1.5">
-          <p className={cn("text-xs font-medium text-muted-foreground", critico && !esgotado && "text-error")}>
-            {critico && !esgotado ? "Estoque baixo" : "Estoque restante"}
-          </p>
-          <p className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-            <strong className="text-lg/5 font-semibold lg:text-2xl/6">{num(kpis.estoqueRestanteL, 1)} L</strong>
-            <span className="text-xs text-muted-foreground">de {num(kpis.estoqueLitros)} L</span>
-          </p>
-          <Progress
-            value={percentual}
-            aria-label="Percentual do estoque restante"
-            className={cn(
-              "[&_[data-slot=progress-indicator]]:transition-none [&_[data-slot=progress-track]]:h-1.5 lg:[&_[data-slot=progress-track]]:h-2",
-              critico && "[&_[data-slot=progress-indicator]]:bg-error",
-            )}
-          />
-        </div>
+    <Card role="region" aria-labelledby="estoque" className={cn(classeCardMetrica, "lg:col-span-2")}>
+      <IlustracaoMetrica icone={critico ? <IconeUltimaRodada /> : <IconeEstoque />} />
+      <CardContent className="pr-14">
+        <ConteudoEstoque id="estoque" kpis={kpis} agora={agora} critico={critico} reserva={reserva} />
       </CardContent>
     </Card>
   );
@@ -818,69 +729,6 @@ function Grafico({ dados, prioritario }: { dados: Dashboard; prioritario: boolea
   );
 }
 
-function CardInsights({ dados, headingId }: { dados: Dashboard; headingId: string }) {
-  const { lider, areaMaisSedenta, embalado } = dados.destaques;
-  const temDados = dados.kpis.copos > 0;
-
-  return (
-    <Card
-      role="region"
-      aria-labelledby={headingId}
-      className="min-w-0 gap-2 border border-border bg-gradient-to-b from-white/[0.025] to-transparent ring-0 [--card-spacing:--spacing(4)]"
-    >
-      <CardHeader>
-        <h2 id={headingId} className="text-base font-semibold tracking-tight">
-          Insights gerados por IA*
-        </h2>
-      </CardHeader>
-      <CardContent className="flex flex-1 flex-col justify-between space-y-3">
-        {temDados ? (
-          <>
-            <ul className="space-y-2.5">
-              {lider && (
-                <li className="flex items-center gap-3">
-                  <IconeLider className="size-10 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">Líder absoluto</p>
-                    <p className="wrap-anywhere text-sm font-semibold text-foreground tabular-nums">
-                      {lider.nome}, com {num(lider.copos)} {lider.copos === 1 ? "copo" : "copos"}
-                    </p>
-                  </div>
-                </li>
-              )}
-              {areaMaisSedenta && (
-                <li className="flex items-center gap-3">
-                  <IconeAreaSedenta className="size-10 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">Área mais sedenta (média por pessoa)</p>
-                    <p className="wrap-anywhere text-sm font-semibold text-foreground tabular-nums">
-                      {areaMaisSedenta.area}: {num(areaMaisSedenta.mediaPorPessoa, 1)} copos/pessoa
-                    </p>
-                  </div>
-                </li>
-              )}
-              <li className="flex items-center gap-3">
-                <IconeEmbalado className="size-10 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs text-muted-foreground">Mais embalado na última hora</p>
-                  <p className="wrap-anywhere text-sm font-semibold text-foreground tabular-nums">
-                    {embalado
-                      ? `${embalado.nome}, ${num(embalado.naJanela)} ${embalado.naJanela === 1 ? "copo" : "copos"}`
-                      : "Sem registros na última hora"}
-                  </p>
-                </div>
-              </li>
-            </ul>
-            <p className="text-[11px] text-muted-foreground">*não, é só um sort() mesmo.</p>
-          </>
-        ) : (
-          <Vazio>Os insights aparecem depois do primeiro registro.</Vazio>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 function RankingPessoas({
   dados,
   inicio = 0,
@@ -901,7 +749,6 @@ function RankingPessoas({
       <ol start={inicio + 1} className="space-y-1.5">
         {(expandido ? pessoas : pessoas.slice(0, limite)).map((pessoa, indice) => {
           const posicao = indice + inicio;
-          const podio = posicao < 3;
           const souEu = Boolean(meuId && meuId === pessoa.id);
           const identidade = (
             <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
@@ -910,7 +757,7 @@ function RankingPessoas({
                 <p className="wrap-anywhere text-sm font-medium leading-tight">
                   {pessoa.nome}
                   {souEu && (
-                    <span className="ml-1.5 inline-block rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary uppercase">
+                    <span className="ml-1.5 inline-block rounded bg-cerveja/32 px-1.5 py-0.5 text-[10px] font-semibold text-primary uppercase">
                       você
                     </span>
                   )}
@@ -925,14 +772,11 @@ function RankingPessoas({
               key={pessoa.id}
               className={cn(
                 "grid min-h-12 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 sm:gap-2.5",
-                posicao === 0 && "border border-primary/30 bg-primary/[0.11]",
-                posicao === 1 && "border border-slate-300/20 bg-slate-300/[0.06]",
-                posicao === 2 && "border border-amber-600/25 bg-amber-600/[0.08]",
-                souEu && !podio && "border border-primary/35 bg-primary/[0.07]",
-                !podio && !souEu && "border border-transparent border-b-border/60 rounded-none",
+                souEu && "border border-cerveja/63 bg-cerveja/[0.112]",
+                !souEu && "border border-transparent border-b-border/60 rounded-none",
               )}
             >
-              <MedalhaPosicao posicao={posicao + 1} />
+              <span className="text-center font-display text-base font-bold text-muted-foreground tabular-nums">{posicao + 1}</span>
               {pessoa.foto ? (
                 <Link
                   href={`/linha-do-tempo#participante-${pessoa.id}`}
@@ -971,7 +815,7 @@ function RankingPessoas({
 function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
   const [expandido, setExpandido] = useState(false);
   const areas = dados.filter((area) => area.copos > 0);
-  if (!areas.length) return <Vazio>Nenhuma área registrou copos ainda.</Vazio>;
+  if (!areas.length) return <Vazio>Nenhum time registrou copos ainda.</Vazio>;
 
   return (
     <>
@@ -988,9 +832,9 @@ function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
                   </span>
                 </p>
               </div>
-              <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-background/80 ring-1 ring-inset ring-white/[0.06]">
+              <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-secondary ring-1 ring-inset ring-foreground/[0.06]">
                 <div
-                  className="h-full rounded-full border border-primary/40 bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#f5b82e] shadow-[0_0_12px_-2px_rgba(245,184,46,0.45)]"
+                  className="h-full rounded-full bg-cerveja"
                   style={{ width: `${(area.copos / areas[0].copos) * 100}%` }}
                 />
               </div>
@@ -1006,7 +850,7 @@ function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
           onClick={() => setExpandido(!expandido)}
           className="mt-1 px-2"
         >
-          {expandido ? "Ver menos áreas" : `Ver todas as ${num(areas.length)} áreas`}
+          {expandido ? "Ver menos times" : `Ver todos os ${num(areas.length)} times`}
         </Button>
       )}
     </>

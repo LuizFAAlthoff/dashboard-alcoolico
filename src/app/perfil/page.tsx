@@ -192,7 +192,7 @@ export default function PerfilPage() {
             <>
               <Card className="border border-border ring-0 [--card-spacing:--spacing(4)]">
                 <CardHeader className="flex flex-row items-center gap-3.5">
-                  <AvatarPessoa foto={avatar} nome={eu.participante.nome} className="size-14 border border-primary/30"
+                  <AvatarPessoa foto={avatar} nome={eu.participante.nome} className="size-14 border border-cerveja/54"
                     classNameIniciais="bg-secondary text-base font-semibold text-foreground" />
                   <div className="min-w-0 flex-1">
                     <h2 className="wrap-anywhere text-xl font-semibold tracking-tight">

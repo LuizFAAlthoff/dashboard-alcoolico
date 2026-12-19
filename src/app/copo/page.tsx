@@ -327,7 +327,7 @@ export default function Copo() {
                     {(Object.entries(NIVEIS_COPO) as [NivelCopo, (typeof NIVEIS_COPO)[NivelCopo]][]).map(([valor, opcao]) => (
                       <label key={valor} className="min-w-0">
                         <input type="radio" name="nivel-copo" value={valor} checked={nivel === valor} onChange={() => setNivel(valor)} className="peer sr-only" />
-                        <span className="flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-2 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-primary/10 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:text-sm">
+                        <span className="flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-2 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:text-sm">
                           {opcao.rotulo}
                           <span className="tabular-nums">≈ {num(estimarVolume(eu.copoMl, valor))} ml</span>
                         </span>
@@ -359,8 +359,8 @@ export default function Copo() {
                           className={cn(
                             "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                             selecionada
-                              ? "border-transparent bg-[#eef1f7] text-[#0b0d12] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
-                              : "border-white/[0.10] bg-white/[0.04] text-muted-foreground hover:border-white/[0.22] hover:bg-white/[0.08] hover:text-foreground",
+                              ? "border-transparent bg-tinta text-[#fffbf2] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                              : "border-foreground/[0.10] bg-foreground/[0.04] text-muted-foreground hover:border-foreground/[0.22] hover:bg-foreground/[0.08] hover:text-foreground",
                           )}
                         >
                           {selecionada && (

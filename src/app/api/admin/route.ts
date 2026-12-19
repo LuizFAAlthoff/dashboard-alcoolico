@@ -66,7 +66,18 @@ async function _POST(req: Request) {
       const estoqueLitros = Number(body.estoqueLitros);
       if (!(copoMl > 0 && copoMl <= MAX_COPO_PADRAO_ML) || !(estoqueLitros >= 0 && estoqueLitros <= 100000))
         return Response.json({ erro: "Valores inválidos." }, { status: 400 });
-      return Response.json({ ajustes: await db.salvarAjustes({ copoMl, estoqueLitros }) });
+      const janela: { inicioContagem?: string; fimContagem?: string } = {};
+      if (body.inicioContagem !== undefined || body.fimContagem !== undefined) {
+        const inicio = Date.parse(String(body.inicioContagem));
+        const fim = Date.parse(String(body.fimContagem));
+        if (!Number.isFinite(inicio) || !Number.isFinite(fim))
+          return Response.json({ erro: "Informe o início e o fim da contagem." }, { status: 400 });
+        if (fim <= inicio)
+          return Response.json({ erro: "O fim da contagem precisa ser depois do início." }, { status: 400 });
+        janela.inicioContagem = new Date(inicio).toISOString();
+        janela.fimContagem = new Date(fim).toISOString();
+      }
+      return Response.json({ ajustes: await db.salvarAjustes({ copoMl, estoqueLitros, ...janela }) });
     }
     case "liberarReserva":
       return Response.json({ ajustes: await db.salvarAjustes({ reservaLiberada: true }) });

@@ -7,6 +7,7 @@ import { BarraInferior } from "@/components/BarraInferior";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { IconeCopos, LogoChoppBi } from "@/components/IconesChopp";
 import { IconeReacao } from "@/components/IconesReacoes";
+import { LinkPerfil } from "@/components/LinkPerfil";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
@@ -20,7 +21,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
-import { REACOES } from "@/lib/reacoes";
+import { ARQUIVO_TESTES } from "@/lib/arquivo-testes";
+import { REACOES, ROTULOS_REACAO } from "@/lib/reacoes";
 import type { FeedDados, ItemFeed } from "@/lib/stats";
 import type { AlvoReacao, TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -253,23 +255,7 @@ export default function FeedPage() {
             <h1 className="text-[clamp(1.25rem,4vw,1.65rem)] leading-tight font-bold tracking-tight">
               Feed da festa
             </h1>
-            <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground sm:text-sm">
-              <span
-                role="status"
-                className={cn(
-                  "inline-flex items-center gap-1.5 font-medium",
-                  offline ? "text-error" : dados && "text-success",
-                )}
-              >
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {semConvite ? "Acesso pelo convite" : dados?.encerradaEm ? "Encerrada" : offline ? "Reconectando" : dados ? "Ao vivo" : "Conectando"}
-              </span>
-              {dados && (
-                <time className="tabular-nums" dateTime={dados.agora}>
-                  Atualizado às {hora(dados.agora)}
-                </time>
-              )}
-            </div>
+            {offline && <span role="status" className="text-xs font-medium text-error sm:text-sm">Sem conexão</span>}
           </div>
         </div>
 
@@ -281,6 +267,7 @@ export default function FeedPage() {
             </Link>
           )}
         </div>
+        <LinkPerfil />
       </header>
 
       {/* Composer compacto de 1 linha */}
@@ -399,6 +386,8 @@ export default function FeedPage() {
         </div>
       )}
 
+      {dados && <ArquivoTestes idsAoVivo={new Set(dados.itens.map((i) => i.id))} />}
+
       {pendentes && (
         <div className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:bottom-6">
           <Button
@@ -417,10 +406,51 @@ export default function FeedPage() {
   );
 }
 
+const semAcao = async () => false;
+
+/**
+ * Posts dos testes feitos antes da festa, guardados no código (src/lib/arquivo-testes.ts).
+ * Somente leitura. Um post que ainda existe no banco aparece só uma vez, no feed ao vivo.
+ */
+function ArquivoTestes({ idsAoVivo }: { idsAoVivo: Set<string> }) {
+  const itens = ARQUIVO_TESTES.filter((item) => !idsAoVivo.has(item.id));
+  if (itens.length === 0) return null;
+  return (
+    <section aria-labelledby="titulo-arquivo-testes" className="space-y-3.5 pt-2">
+      <h2 id="titulo-arquivo-testes" className="flex items-center gap-3 text-sm font-semibold text-muted-foreground">
+        <span className="h-px flex-1 bg-border" aria-hidden="true" />
+        Testes antes da festa
+        <span className="h-px flex-1 bg-border" aria-hidden="true" />
+      </h2>
+      <ul className="space-y-3.5">
+        {itens.map((item) => (
+          <li key={`arquivo-${item.id}`}>
+            <CardItemFeed
+              item={item}
+              fotoPrioritaria={false}
+              podeInteragir={false}
+              arquivado
+              popId={null}
+              aoReagir={async () => {}}
+              aoComentar={semAcao}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function dataHora(iso: string) {
+  const data = new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `${data} · ${hora(iso)}`;
+}
+
 function CardItemFeed({
   item,
   fotoPrioritaria,
   podeInteragir,
+  arquivado = false,
   popId,
   aoReagir,
   aoComentar,
@@ -428,6 +458,8 @@ function CardItemFeed({
   item: ItemFeed;
   fotoPrioritaria: boolean;
   podeInteragir: boolean;
+  /** Post do arquivo de testes: mostra a data e as reações sem botões. */
+  arquivado?: boolean;
   popId: string | null;
   aoReagir: (alvoTipo: AlvoReacao, alvoId: string, emoji: TipoReacao) => Promise<void>;
   aoComentar: (copoId: string, texto: string) => Promise<boolean>;
@@ -480,13 +512,13 @@ function CardItemFeed({
             className={cn(
               "rounded-md border px-2 py-0.5 font-medium",
               item.tipo === "copo"
-                ? "border-primary/35 bg-primary/10 text-primary"
+                ? "border-cerveja/63 bg-cerveja/16 text-primary"
                 : "border-border bg-secondary text-foreground",
             )}
           >
             {item.tipo === "copo" ? `Copo #${num(item.n)}` : "Recado"}
           </span>
-          <time dateTime={item.criadoEm}>{hora(item.criadoEm)}</time>
+          <time dateTime={item.criadoEm}>{arquivado ? dataHora(item.criadoEm) : hora(item.criadoEm)}</time>
         </div>
       </CardHeader>
 
@@ -551,14 +583,18 @@ function CardItemFeed({
         )}
 
         {/* Emoticons customizados */}
-        <BarraReacoes
-          alvoTipo={item.tipo}
-          alvoId={item.id}
-          contagens={item.contagens}
-          minhasReacoes={item.minhasReacoes}
-          popId={popId}
-          aoReagir={aoReagir}
-        />
+        {arquivado ? (
+          <ReacoesArquivadas contagens={item.contagens} />
+        ) : (
+          <BarraReacoes
+            alvoTipo={item.tipo}
+            alvoId={item.id}
+            contagens={item.contagens}
+            minhasReacoes={item.minhasReacoes}
+            popId={popId}
+            aoReagir={aoReagir}
+          />
+        )}
 
         {/* Comentários em copos */}
         {item.tipo === "copo" && (item.comentarios.length > 0 || podeInteragir) && (
@@ -624,6 +660,26 @@ function CardItemFeed({
   );
 }
 
+function ReacoesArquivadas({ contagens }: { contagens: Record<TipoReacao, number> }) {
+  const lista = (Object.keys(ROTULOS_REACAO) as TipoReacao[]).filter((tipo) => (contagens[tipo] ?? 0) > 0);
+  if (lista.length === 0) return null;
+  return (
+    <ul aria-label="Reações" className="flex flex-wrap items-center gap-1 sm:gap-2">
+      {lista.map((tipo) => (
+        <li
+          key={tipo}
+          aria-label={`${ROTULOS_REACAO[tipo]}: ${num(contagens[tipo])}`}
+          className="inline-flex min-h-9 items-center gap-1 rounded-full border border-foreground/[0.14] bg-foreground/[0.05] px-2 py-1 text-[11px] font-medium text-foreground sm:text-xs"
+        >
+          <IconeReacao tipo={tipo} className="size-[18px] sm:size-5" />
+          <span>{ROTULOS_REACAO[tipo]}</span>
+          <span className="rounded-full bg-foreground/[0.08] px-1 py-0.5 text-[11px] leading-none font-semibold tabular-nums">{num(contagens[tipo])}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function BarraReacoes({
   alvoTipo,
   alvoId,
@@ -640,7 +696,7 @@ function BarraReacoes({
   aoReagir: (alvoTipo: AlvoReacao, alvoId: string, emoji: TipoReacao) => Promise<void>;
 }) {
   return (
-    <div role="group" aria-label="Reações com emoticons" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+    <div role="group" aria-label="Reações" className="flex flex-wrap items-center gap-1 sm:gap-2">
       {REACOES.map((r) => {
         const qtd = contagens[r.tipo] ?? 0;
         const ativo = minhasReacoes.includes(r.tipo);
@@ -654,12 +710,12 @@ function BarraReacoes({
             aria-label={`${r.label}: ${num(qtd)}`}
             onClick={() => void aoReagir(alvoTipo, alvoId, r.tipo)}
             className={cn(
-              "group inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-10 sm:px-3",
+              "group inline-flex min-h-11 items-center gap-1 rounded-full border px-1.5 py-1 text-[11px] font-medium whitespace-nowrap touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-10 sm:px-3 sm:text-xs",
               ativo
-                ? "border-primary/80 bg-primary/20 text-[#fde68a] ring-1 ring-inset ring-primary/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                ? "border-cerveja/85 bg-cerveja/16 text-primary ring-1 ring-inset ring-cerveja/45 forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
                 : qtd > 0
-                  ? "border-white/[0.14] bg-white/[0.07] text-foreground hover:border-white/[0.24] hover:bg-white/[0.11]"
-                  : "border-white/[0.06] bg-white/[0.03] text-muted-foreground hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-foreground",
+                  ? "border-foreground/[0.14] bg-foreground/[0.07] text-foreground hover:border-foreground/[0.24] hover:bg-foreground/[0.11]"
+                  : "border-foreground/[0.06] bg-foreground/[0.03] text-muted-foreground hover:border-foreground/[0.14] hover:bg-foreground/[0.07] hover:text-foreground",
             )}
           >
             <span
@@ -669,12 +725,12 @@ function BarraReacoes({
                 animando && "reacao-pop",
               )}
             >
-              <IconeReacao tipo={r.tipo} className="size-5 sm:size-[22px]" />
+              <IconeReacao tipo={r.tipo} className="size-[18px] sm:size-[22px]" />
             </span>
             <span
               className={cn(
                 ativo
-                  ? "text-[#fde68a] forced-colors:text-[HighlightText]"
+                  ? "text-primary forced-colors:text-[HighlightText]"
                   : qtd > 0
                     ? "text-foreground"
                     : "text-muted-foreground group-hover:text-foreground",
@@ -685,10 +741,10 @@ function BarraReacoes({
             {qtd > 0 && (
               <span
                 className={cn(
-                  "ml-0.5 rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold tabular-nums",
+                  "rounded-full px-1 py-0.5 text-[11px] leading-none font-semibold tabular-nums sm:px-1.5",
                   ativo
-                    ? "bg-primary/25 text-[#fde68a] forced-colors:bg-transparent forced-colors:text-[HighlightText]"
-                    : "bg-white/[0.08] text-foreground",
+                    ? "bg-cerveja/24 text-primary forced-colors:bg-transparent forced-colors:text-[HighlightText]"
+                    : "bg-foreground/[0.08] text-foreground",
                 )}
               >
                 {num(qtd)}

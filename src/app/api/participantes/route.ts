@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { comAcessoEvento, festaEncerrada, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
+import { equipeOficial } from "@/lib/equipes";
 
 async function _POST(req: Request) {
   const body = await req.json().catch(() => null);
   const nome = limparTexto(body?.nome, 40);
-  const area = limparTexto(body?.area, 40);
+  const area = equipeOficial(limparTexto(body?.area, 40));
 
   if (nome.length < 2) return Response.json({ erro: "Informe seu nome." }, { status: 400 });
-  if (area.length < 2) return Response.json({ erro: "Informe sua área ou time." }, { status: 400 });
+  if (!area) return Response.json({ erro: "Escolha sua equipe na lista." }, { status: 400 });
   if (body?.acao === "recuperar" || body?.codigo) {
     return Response.json({ erro: "Abra o CHOPP BI onde você fez o cadastro." }, { status: 410 });
   }
