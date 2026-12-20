@@ -85,7 +85,7 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
     await expect(outro.getByRole("heading", { name: "Entrar na festa" })).toBeVisible();
     const entrarNoCelular = outro.getByRole("button", { name: "Entrar", exact: true });
     await expect(entrarNoCelular).toBeInViewport({ ratio: 1 });
-    await expect(outro.getByRole("button", { name: /Recuperar perfil/ })).toHaveCount(0);
+    await expect(outro.getByRole("button", { name: "Recuperar cadastro" })).toBeAttached();
     await expect(outro.getByRole("checkbox", { name: aceiteCadastro })).toBeVisible();
     expect(await outro.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await outro.getByRole("textbox", { name: "Seu nome", exact: true }).fill("Ana Teste");
@@ -148,6 +148,91 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
   } finally {
     await telao.close();
   }
+});
+
+test("unifica cadastros e recupera o perfil principal com código da organização", async ({ page, request }) => {
+  await request.get(convite);
+  const nome = "Pessoa que saiu";
+  const area = "Tecnologia";
+  const cadastro = await request.post("/api/participantes", { data: { nome, area } });
+  expect(cadastro.ok()).toBeTruthy();
+  const { token, participante } = await cadastro.json();
+  const outro = await request.post("/api/participantes", { data: { nome, area: "Vendas" } });
+  expect(outro.ok()).toBeTruthy();
+  const outroPerfil = await outro.json();
+  const posts: string[] = [];
+  for (const acesso of [token, outroPerfil.token]) {
+    const drink = await request.post("/api/feed/mensagens", {
+      headers: { "x-token": acesso },
+      multipart: { tipo: "drink", texto: "Brinde" },
+    });
+    expect(drink.ok()).toBeTruthy();
+    posts.push((await drink.json()).mensagem.id);
+  }
+  for (const acesso of [token, outroPerfil.token]) {
+    expect((await request.post("/api/feed/reacoes", {
+      headers: { "x-token": acesso }, data: { alvoTipo: "mensagem", alvoId: posts[0], emoji: "saude" },
+    })).ok()).toBeTruthy();
+  }
+  expect((await request.post("/api/copos", {
+    headers: { "x-token": token },
+    multipart: { foto: { name: "copo.jpg", mimeType: "image/jpeg", buffer: jpegMinimo } },
+  })).ok()).toBeTruthy();
+
+  const gerar = { acao: "gerarCodigoRecuperacao", id: participante.id };
+  expect((await request.post("/api/admin", { data: gerar })).status()).toBe(401);
+  await page.goto("/admin");
+  await page.getByLabel("Senha de administração").fill("admin-e2e");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByText("Perfis cadastrados (2)").click();
+  await page.getByRole("button", { name: `Unificar perfis mantendo ${nome} (${area})` }).click();
+  const unificacao = page.getByRole("dialog", { name: "Unificar cadastros" });
+  await expect(unificacao.getByLabel("Cadastro de origem")).toHaveValue(outroPerfil.participante.id);
+  await unificacao.getByRole("button", { name: `Unificar e manter ${area}` }).click();
+  await expect(page.getByText("Perfis cadastrados (1)")).toBeVisible();
+  expect((await request.get("/api/eu", { headers: { "x-token": outroPerfil.token } })).status()).toBe(404);
+  const feedUnificado = await (await request.get("/api/feed")).json();
+  for (const id of posts) {
+    expect(feedUnificado.itens.find((item: { id: string }) => item.id === id)).toMatchObject({
+      participanteId: participante.id, area,
+    });
+  }
+  expect(feedUnificado.itens.find((item: { id: string }) => item.id === posts[0]).contagens.saude).toBe(1);
+  await page.getByRole("button", { name: `Gerar código de recuperação para ${nome} (${area})` }).click();
+  const dialogo = page.getByRole("dialog", { name: "Código de recuperação" });
+  await expect(dialogo.getByLabel("Código gerado")).toHaveValue(/^[a-f0-9]{24}$/);
+  const codigo = await dialogo.getByLabel("Código gerado").inputValue();
+  const recuperar = { acao: "resgatarCadastro", nome, area, codigo };
+  expect((await request.post("/api/participantes", {
+    data: { ...recuperar, area: "Vendas" }, headers: { "x-envio-id": randomBytes(16).toString("hex") },
+  })).status()).toBe(403);
+  expect((await request.get("/api/eu", { headers: { "x-token": token } })).ok()).toBeTruthy();
+
+  await page.goto(convite);
+  await page.getByRole("textbox", { name: "Seu nome", exact: true }).fill(nome.toUpperCase());
+  await page.getByRole("combobox", { name: "Área ou time" }).click();
+  await page.getByRole("option", { name: area, exact: true }).click();
+  await page.getByRole("checkbox", { name: aceiteCadastro }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Recuperar cadastro" })).toBeVisible();
+  await page.getByLabel("Código de recuperação").fill(codigo);
+  const resgate = page.waitForResponse((r) => r.url().endsWith("/api/participantes") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Acessar meu cadastro" }).click();
+  const resposta = await resgate;
+  expect(resposta.ok()).toBeTruthy();
+  const dados = await resposta.json();
+  expect(dados.participante.id).toBe(participante.id);
+  expect(dados.token === token).toBe(false);
+  await expect(page).toHaveURL(/\/copo$/);
+  await expect(page.getByText("Último copo às", { exact: false })).toBeVisible();
+
+  expect((await request.get("/api/eu", { headers: { "x-token": token } })).status()).toBe(404);
+  const reenvio = await request.post("/api/participantes", { data: recuperar, headers: { "x-envio-id": resposta.request().headers()["x-envio-id"] } });
+  expect(reenvio.ok()).toBeTruthy();
+  expect((await reenvio.json()).token === dados.token).toBe(true);
+  expect((await request.post("/api/participantes", {
+    data: recuperar, headers: { "x-envio-id": randomBytes(16).toString("hex") },
+  })).status()).toBe(403);
 });
 
 test("cadastro oferece galeria enquanto a câmera aguarda permissão e permite remover a foto", async ({ page }) => {

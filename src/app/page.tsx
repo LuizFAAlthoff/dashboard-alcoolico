@@ -36,6 +36,8 @@ function CadastroConteudo() {
   const [nome, setNome] = useState("");
   const [area, setArea] = useState("");
   const [aceito, setAceito] = useState(false);
+  const [recuperando, setRecuperando] = useState(false);
+  const [codigo, setCodigo] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [validar, setValidar] = useState(false);
@@ -92,7 +94,7 @@ function CadastroConteudo() {
   const erroArea = validar && !areaDigitada;
 
   async function enviarCadastro() {
-    if (envio.current || !aceito) return;
+    if (envio.current || (recuperando ? !codigo.trim() : !aceito)) return;
     setValidar(true);
     setErro("");
 
@@ -114,6 +116,7 @@ function CadastroConteudo() {
         body: JSON.stringify({
           nome: nomeDigitado,
           area: areaDigitada,
+          ...(recuperando && { acao: "resgatarCadastro", codigo }),
         }),
       });
 
@@ -121,9 +124,13 @@ function CadastroConteudo() {
         setEncerrada(true);
         return;
       }
+      if (resposta.status === 409 && !recuperando) {
+        const conflito = await resposta.clone().json().catch(() => null);
+        if (conflito?.recuperacaoDisponivel) setRecuperando(true);
+      }
       const dados = await lerResposta<{ token: string }>(resposta);
       salvarToken(dados.token);
-      if (fotoPerfil) {
+      if (fotoPerfil && !recuperando) {
         // A foto é um extra: se o envio falhar, a pessoa entra mesmo assim e troca depois no perfil.
         const formulario = new FormData();
         formulario.set("nome", nomeDigitado);
@@ -145,6 +152,13 @@ function CadastroConteudo() {
     void enviarCadastro();
   }
 
+  function alternarRecuperacao() {
+    setRecuperando(!recuperando);
+    setCodigo("");
+    setErro("");
+    setValidar(false);
+  }
+
   return (
     <>
     <main inert={cameraAberta} className="mx-auto flex w-full max-w-[480px] flex-1 flex-col px-4 pt-4 pb-6 sm:px-6 sm:pt-10">
@@ -154,8 +168,10 @@ function CadastroConteudo() {
       </header>
 
       <div className="mt-2">
-        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">{encerrada ? "Retrospectiva da festa" : "Entrar na festa"}</h1>
-        {!encerrada && (
+        <h1 className="text-[28px]/[34px] font-[650] tracking-tight">{recuperando ? "Recuperar cadastro" : encerrada ? "Retrospectiva da festa" : "Entrar na festa"}</h1>
+        {recuperando ? (
+          <p className="mt-1 text-sm text-muted-foreground">Use o mesmo nome e time e informe o código enviado pela organização.</p>
+        ) : !encerrada && (
           <p className="mt-1 text-sm text-muted-foreground [@media(max-height:640px)]:hidden">
             Registre seus copos, poste selfies e acompanhe o ranking ao vivo.
           </p>
@@ -166,20 +182,23 @@ function CadastroConteudo() {
         <div role="status" className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden="true" /> Verificando cadastro…
         </div>
-      ) : encerrada ? (
-        <div className="mt-5"><AvisoRetrospectiva /></div>
       ) : semConvite ? (
         <Alert className="mt-6 rounded-lg p-3">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>{conviteInvalido ? "Convite inválido ou expirado" : "Acesso pelo convite da festa"}</AlertTitle>
-          <AlertDescription>Abra o link enviado pela organização ou escaneie o QR Code no telão.</AlertDescription>
+          <AlertDescription>Abra o link enviado pela organização.</AlertDescription>
         </Alert>
+      ) : encerrada && !recuperando ? (
+        <div className="mt-5 space-y-2">
+          <AvisoRetrospectiva />
+          <Button type="button" variant="outline" size="touch" onClick={alternarRecuperacao}>Recuperar cadastro</Button>
+        </div>
       ) : (
         <form onSubmit={enviar} noValidate className="mt-3 space-y-2.5" aria-busy={enviando}>
-          {cadastroInvalido && (
+          {cadastroInvalido && !recuperando && (
             <Alert className="rounded-lg p-3">
               <CircleAlert />
-              <AlertDescription>Seu cadastro anterior está indisponível. Faça um novo cadastro para entrar.</AlertDescription>
+              <AlertDescription>Para acessar um cadastro existente, selecione Recuperar cadastro.</AlertDescription>
             </Alert>
           )}
 
@@ -213,50 +232,66 @@ function CadastroConteudo() {
             </Field>
           </div>
 
-          <div className="rounded-xl border border-border bg-card px-3 py-2.5 focus-within:border-ring">
-            <label htmlFor="aceite" className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
-              <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="size-5 shrink-0 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="aceite-aviso" />
-              <span id="aceite-titulo">Aceito os combinados da festa</span>
-            </label>
-            <div id="aceite-aviso" className="mt-1.5 space-y-1 text-sm leading-snug text-muted-foreground">
-              <p>Autorizo a exibição do meu nome e das minhas selfies no app e o uso das minhas fotos no especial da festa nos grupos da empresa.</p>
-              <p>Se eu beber, vai ser com moderação. O ranking é só uma brincadeira.</p>
-              <p>Depois da festa, os registros serão apagados do app.</p>
+          {recuperando ? (
+            <Field className="gap-1.5">
+              <FieldLabel htmlFor="codigo-recuperacao">Código de recuperação</FieldLabel>
+              <Input id="codigo-recuperacao" value={codigo} maxLength={32} autoComplete="one-time-code"
+                autoCapitalize="none" spellCheck={false} onChange={(evento) => setCodigo(evento.target.value)}
+                className="h-11 bg-card px-3 text-base" />
+            </Field>
+          ) : (
+            <div className="rounded-xl border border-border bg-card px-3 py-2.5 focus-within:border-ring">
+              <label htmlFor="aceite" className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+                <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="size-5 shrink-0 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="aceite-aviso" />
+                <span id="aceite-titulo">Aceito os combinados da festa</span>
+              </label>
+              <div id="aceite-aviso" className="mt-1.5 space-y-1 text-sm leading-snug text-muted-foreground">
+                <p>Autorizo a exibição do meu nome e das minhas selfies no app e o uso das minhas fotos no especial da festa nos grupos da empresa.</p>
+                <p>Se eu beber, vai ser com moderação. O ranking é só uma brincadeira.</p>
+                <p>Depois da festa, os registros serão apagados do app.</p>
+              </div>
             </div>
-          </div>
+          )}
 
           {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
 
-          <Button type="submit" size="action" disabled={enviando || !aceito || !nomeValido || !areaDigitada} className="w-full">
-            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>Entrar <ArrowRight className="size-5" aria-hidden="true" /></>}
+          <Button type="submit" size="action" disabled={enviando || !nomeValido || !areaDigitada || (recuperando ? !codigo.trim() : !aceito)} className="w-full">
+            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>
+              {recuperando ? "Acessar meu cadastro" : "Entrar"} <ArrowRight className="size-5" aria-hidden="true" />
+            </>}
           </Button>
 
-          <div className="flex flex-wrap items-center gap-x-2">
-            <button
-              type="button"
-              onClick={() => setCameraAberta(true)}
-              className="flex min-h-11 w-fit items-center gap-2 rounded-lg pr-2 text-left text-sm font-semibold text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-card">
-                {fotoPerfil ? (
-                  // Prévia local (blob:), o next/image não se aplica.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={fotoPerfil.previa} alt="" className="size-full object-cover" />
-                ) : (
-                  <Camera className="size-4" aria-hidden="true" />
-                )}
-              </span>
-              {fotoPerfil ? "Trocar foto de perfil" : <>Adicionar foto de perfil <span className="font-normal text-muted-foreground">(opcional)</span></>}
-            </button>
-            {fotoPerfil && (
-              <Button type="button" size="touch" variant="ghost" className="px-2" onClick={() => {
-                URL.revokeObjectURL(fotoPerfil.previa);
-                setFotoPerfil(null);
-              }}>
-                Remover foto
-              </Button>
-            )}
-          </div>
+          {!recuperando && (
+            <div className="flex flex-wrap items-center gap-x-2">
+              <button
+                type="button"
+                onClick={() => setCameraAberta(true)}
+                className="flex min-h-11 w-fit items-center gap-2 rounded-lg pr-2 text-left text-sm font-semibold text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-card">
+                  {fotoPerfil ? (
+                    // Prévia local (blob:), o next/image não se aplica.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={fotoPerfil.previa} alt="" className="size-full object-cover" />
+                  ) : (
+                    <Camera className="size-4" aria-hidden="true" />
+                  )}
+                </span>
+                {fotoPerfil ? "Trocar foto de perfil" : <>Adicionar foto de perfil <span className="font-normal text-muted-foreground">(opcional)</span></>}
+              </button>
+              {fotoPerfil && (
+                <Button type="button" size="touch" variant="ghost" className="px-2" onClick={() => {
+                  URL.revokeObjectURL(fotoPerfil.previa);
+                  setFotoPerfil(null);
+                }}>
+                  Remover foto
+                </Button>
+              )}
+            </div>
+          )}
+          <Button type="button" variant="ghost" size="touch" disabled={enviando} onClick={alternarRecuperacao}>
+            {recuperando ? "Voltar" : "Recuperar cadastro"}
+          </Button>
         </form>
       )}
 
