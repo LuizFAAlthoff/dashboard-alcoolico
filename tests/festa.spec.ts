@@ -609,6 +609,100 @@ test("publica foto, água e drink no feed sem contar como chopp", async ({ page,
   expect((await page.request.get(fotoPublicada)).status()).toBe(404);
 });
 
+test("rascunhos de foto sobrevivem à navegação e saem após publicar ou descartar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.request.get(convite);
+  const { token } = await (await page.request.post("/api/participantes", {
+    data: { nome: "Pessoa do rascunho", area: "Analistas de Dados" },
+  })).json();
+  await page.addInitScript((valor) => localStorage.setItem("dashboard-alcoolico:token", valor), token);
+
+  await page.goto("/copo");
+  await page.getByText("Drink", { exact: true }).click();
+  await page.locator('input[type="file"]:not([capture])').setInputFiles(selfie);
+  await expect(page.getByText("Rascunho salvo neste aparelho.")).toBeVisible();
+  await page.getByRole("button", { name: "Adicionar legenda" }).click();
+  const legenda = page.getByRole("dialog", { name: "Legenda do registro" });
+  await legenda.getByRole("textbox").fill("Receita da festa");
+  await legenda.getByRole("button", { name: "Concluir" }).click();
+  await page.goto("/inicio");
+  await page.goto("/copo");
+  await expect(page.getByRole("radio", { name: "Drink" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Editar legenda" })).toBeVisible();
+  await page.getByRole("button", { name: "Publicar no feed" }).click();
+  await expect(page.getByText("Publicado no feed")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Anexar imagem" })).toBeEnabled();
+  await expect(page.getByText("Rascunho salvo neste aparelho.")).toHaveCount(0);
+
+  await page.goto("/feed");
+  const anexo = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Adicionar foto" }).click();
+  await (await anexo).setFiles(selfie);
+  await expect(page.getByText("Rascunho salvo neste aparelho.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("img", { name: "Prévia da foto para o feed" })).toBeVisible();
+  await page.getByRole("button", { name: "Remover foto" }).click();
+  await expect(page.getByRole("img", { name: "Prévia da foto para o feed" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Adicionar foto" })).toBeEnabled();
+
+  const feed = await (await page.request.get("/api/feed")).json();
+  expect(feed.itens).toHaveLength(1);
+  expect(feed.itens[0]).toMatchObject({ tipoPublicacao: "drink", texto: "Receita da festa" });
+});
+
+test("minhas fotos permite corrigir o tipo mantendo foto, horário, comentários e reações", async ({ page }) => {
+  await page.request.get(convite);
+  const buffer = await sharp(selfie).jpeg().toBuffer();
+  async function criarPessoa(nome: string) {
+    const { token } = await (await page.request.post("/api/participantes", {
+      data: { nome, area: "Analistas de Dados" },
+    })).json();
+    const headers = { "x-token": token };
+    const resposta = await page.request.post("/api/feed/mensagens", {
+      headers, multipart: { tipo: "foto", texto: nome, foto: { name: "foto.jpg", mimeType: "image/jpeg", buffer } },
+    });
+    expect(resposta.ok(), await resposta.text()).toBeTruthy();
+    const { mensagem } = await resposta.json();
+    return { token, headers, mensagem };
+  }
+  const autora = await criarPessoa("Autora da foto");
+  const outra = await criarPessoa("Outra pessoa");
+  const { id, foto, criadoEm } = autora.mensagem;
+  expect((await page.request.patch("/api/eu", { headers: outra.headers, data: { id, tipo: "chopp" } })).status()).toBe(404);
+  expect((await page.request.post("/api/feed/reacoes", {
+    headers: outra.headers, data: { alvoTipo: "mensagem", alvoId: id, emoji: "saude" },
+  })).ok()).toBeTruthy();
+  const { token: tokenComentario } = await (await page.request.post("/api/participantes", {
+    data: { nome: "Pessoa do comentário", area: "Analistas de Dados" },
+  })).json();
+  expect((await page.request.post("/api/feed/mensagens", {
+    headers: { "x-token": tokenComentario }, data: { mensagemId: id, texto: "Comentário preservado" },
+  })).ok()).toBeTruthy();
+
+  await page.addInitScript((valor) => localStorage.setItem("dashboard-alcoolico:token", valor), autora.token);
+  await page.goto("/perfil");
+  const galeria = page.getByRole("region", { name: "Minhas fotos" }).first();
+  await expect(galeria.getByRole("button", { name: /Abrir foto/ })).toHaveCount(1);
+  await galeria.getByRole("button", { name: "Abrir foto 1, Só foto" }).click();
+  const editor = page.getByRole("dialog");
+  for (const [tipo, copos, drinks, aguas] of [["drink", 0, 1, 0], ["chopp", 1, 0, 0], ["agua", 0, 0, 1]] as const) {
+    await editor.getByLabel("Tipo de registro").selectOption(tipo);
+    const envio = page.waitForResponse((r) => r.url().endsWith("/api/eu") && r.request().method() === "PATCH");
+    await editor.getByRole("button", { name: "Salvar tipo" }).click();
+    const resultado = await envio;
+    expect(resultado.ok()).toBeTruthy();
+    expect(await resultado.json()).toMatchObject({ copos, resumo: { drinks, aguas, fotos: 1 }, fotosPublicadas: [{ id, foto, criadoEm, tipo }] });
+    await expect(editor.getByRole("status")).toHaveText("Tipo atualizado.");
+    const feed = await (await page.request.get("/api/feed")).json();
+    expect(feed.itens.find((item: { id: string }) => item.id === id)).toMatchObject({
+      id, foto, criadoEm, tipo: tipo === "chopp" ? "copo" : "mensagem",
+      contagens: { saude: 1 }, comentarios: [{ texto: "Comentário preservado" }],
+    });
+  }
+});
+
 test("sessão admin permite moderar recados sem precisar participar da festa", async ({ page, request }) => {
   await request.get(convite);
   const { token } = await (await request.post("/api/participantes", {

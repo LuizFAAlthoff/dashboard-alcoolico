@@ -3,7 +3,7 @@
 import { Camera, Check, CircleAlert, Download, Share2, Shield, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { Creditos } from "@/components/Creditos";
 import { esquecerResumoPerfil } from "@/components/LinkPerfil";
@@ -25,7 +25,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
 import { useInstalacao } from "@/lib/instalacao-app";
-import type { Participante, SelfiePerfil } from "@/lib/types";
+import { TIPOS_REGISTRO, type FotoPublicada, type Participante, type SelfiePerfil, type TipoRegistro } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Eu = {
@@ -39,6 +39,7 @@ type Eu = {
   ultimoCopo: string | null;
   fotos: string[];
   selfiesPerfil: SelfiePerfil[];
+  fotosPublicadas: FotoPublicada[];
   encerradaEm?: string;
   medalhas?: MedalhaId[];
   resumo?: { aguas: number; drinks: number; fotos: number; recados: number; participantes: number };
@@ -54,6 +55,8 @@ export default function PerfilPage() {
   const [copiado, setCopiado] = useState(false);
   const [perfilSalvo, setPerfilSalvo] = useState(false);
   const [abrindoAdmin, setAbrindoAdmin] = useState(false);
+  const [editandoFoto, setEditandoFoto] = useState<string | null>(null);
+  const [avisoFoto, setAvisoFoto] = useState<{ id: string; texto: string; erro?: boolean } | null>(null);
 
   const carregar = useCallback(async (signal?: AbortSignal) => {
     const t = lerToken();
@@ -145,6 +148,32 @@ export default function PerfilPage() {
       setErro(falha instanceof TypeError ? "Confira sua conexão e tente abrir a administração novamente." : (falha as Error).message);
     } finally {
       setAbrindoAdmin(false);
+    }
+  }
+
+  async function editarTipoFoto(evento: FormEvent<HTMLFormElement>, foto: FotoPublicada) {
+    evento.preventDefault();
+    if (!token || lerToken() !== token || editandoFoto) return;
+    const tipo = new FormData(evento.currentTarget).get("tipo") as TipoRegistro;
+    if (tipo === foto.tipo) return;
+    setEditandoFoto(foto.id);
+    setAvisoFoto(null);
+    try {
+      const resposta = await fetch("/api/eu", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "x-token": token },
+        body: JSON.stringify({ id: foto.id, tipo }),
+      });
+      const atualizado = await lerResposta<Eu>(resposta);
+      esquecerResumoPerfil(token);
+      if (lerToken() === token) {
+        setEu(atualizado);
+        setAvisoFoto({ id: foto.id, texto: "Tipo atualizado." });
+      }
+    } catch (erro) {
+      setAvisoFoto({ id: foto.id, texto: erro instanceof TypeError ? "Confira a conexão e tente novamente." : (erro as Error).message, erro: true });
+    } finally {
+      setEditandoFoto(null);
     }
   }
 
@@ -272,48 +301,63 @@ export default function PerfilPage() {
 
               <ResumoConfra eu={eu} token={token} />
 
-              <section aria-labelledby="selfies" className="space-y-2">
-                {eu.fotos.length > 0 ? (
+              <section aria-labelledby="minhas-fotos" className="space-y-2">
+                {eu.fotosPublicadas?.length > 0 ? (
                   <Carousel
                     opts={{ align: "start", breakpoints: { "(prefers-reduced-motion: reduce)": { duration: 0 } } }}
-                    aria-label="Selfies registradas"
+                    aria-label="Minhas fotos"
                     className="space-y-2"
                     aria-roledescription="carrossel"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h2 id="selfies" className="text-lg leading-6 font-semibold">
-                        Suas selfies
+                      <h2 id="minhas-fotos" className="text-lg leading-6 font-semibold">
+                        Minhas fotos
                       </h2>
-                      {eu.fotos.length > 1 && (
+                      {eu.fotosPublicadas.length > 1 && (
                         <div className="flex gap-1">
-                          <CarouselPrevious variant="ghost" aria-label="Selfie anterior" className="static m-0 size-11" />
-                          <CarouselNext variant="ghost" aria-label="Próxima selfie" className="static m-0 size-11" />
+                          <CarouselPrevious variant="ghost" aria-label="Foto anterior" className="static m-0 size-11" />
+                          <CarouselNext variant="ghost" aria-label="Próxima foto" className="static m-0 size-11" />
                         </div>
                       )}
                     </div>
                     <CarouselContent className="-ml-2">
-                      {eu.fotos.map((foto, indice) => (
-                        <CarouselItem key={foto} className="basis-28 pl-2" aria-roledescription="foto">
+                      {eu.fotosPublicadas.map((foto, indice) => (
+                        <CarouselItem key={foto.id} className="basis-32 pl-2" aria-roledescription="foto">
                           <Dialog>
                             <DialogTrigger
                               render={<button type="button" />}
-                              aria-label={`Ampliar selfie ${indice + 1} de ${eu.fotos.length}`}
+                              aria-label={`Abrir foto ${indice + 1}, ${TIPOS_REGISTRO[foto.tipo]}`}
                               className="block w-full rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                             >
                               <AspectRatio ratio={3 / 4} className="overflow-hidden rounded-md bg-card">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={miniaturaFoto(foto, "feed")} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
+                                <img src={miniaturaFoto(foto.foto, "feed")} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
                               </AspectRatio>
+                              <span className="mt-1 block text-sm">{TIPOS_REGISTRO[foto.tipo]}</span>
                             </DialogTrigger>
                             <DialogContent
-                              className="rounded-xl p-3 pt-12 data-open:duration-180 data-closed:duration-120 ease-out motion-reduce:animate-none"
-                              closeLabel="Fechar selfie"
+                              className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl p-4"
+                              closeLabel="Fechar foto"
                             >
-                              <DialogTitle className="sr-only">
-                                Selfie {indice + 1} de {eu.fotos.length}
-                              </DialogTitle>
+                              <DialogTitle>Foto de {new Date(foto.criadoEm).toLocaleDateString("pt-BR")} às {hora(foto.criadoEm)}</DialogTitle>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={foto} alt={`Sua selfie ${indice + 1}`} className="max-h-[72dvh] w-full rounded-md object-contain" />
+                              <img src={foto.foto} alt={`Sua foto ${indice + 1}`} className="max-h-[48dvh] w-full rounded-md object-contain" />
+                              {!eu.encerradaEm && (
+                                <form onSubmit={(evento) => void editarTipoFoto(evento, foto)} className="grid gap-2">
+                                  <label className="grid gap-1 text-sm font-medium">
+                                    Tipo de registro
+                                    <select key={foto.tipo} name="tipo" defaultValue={foto.tipo} disabled={Boolean(editandoFoto)}
+                                      className="min-h-11 rounded-md border border-input bg-background px-3 text-foreground">
+                                      {Object.entries(TIPOS_REGISTRO).map(([tipo, rotulo]) => <option key={tipo} value={tipo}>{rotulo}</option>)}
+                                    </select>
+                                  </label>
+                                  <p className="text-xs text-muted-foreground">Chopp conta no ranking e no estoque.</p>
+                                  <Button type="submit" size="touch" disabled={Boolean(editandoFoto)}>
+                                    {editandoFoto === foto.id ? "Salvando…" : "Salvar tipo"}
+                                  </Button>
+                                  {avisoFoto?.id === foto.id && <p role={avisoFoto.erro ? "alert" : "status"} className="text-sm">{avisoFoto.texto}</p>}
+                                </form>
+                              )}
                             </DialogContent>
                           </Dialog>
                         </CarouselItem>
@@ -323,11 +367,11 @@ export default function PerfilPage() {
                 ) : (
                   <Card className="border border-border ring-0 [--card-spacing:--spacing(4)]">
                     <CardContent className="space-y-1">
-                      <h2 id="selfies" className="text-base font-semibold">
-                        Suas selfies
+                      <h2 id="minhas-fotos" className="text-base font-semibold">
+                        Minhas fotos
                       </h2>
                       <p className="text-sm text-muted-foreground">
-                        Suas fotos aparecem aqui assim que você registrar o primeiro copo.
+                        As fotos que você publicar aparecem aqui.
                       </p>
                     </CardContent>
                   </Card>

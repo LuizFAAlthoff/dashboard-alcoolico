@@ -66,6 +66,10 @@ export type Reacao = {
 
 export const TIPOS_PUBLICACAO = { foto: "Só foto", agua: "Copo de água", drink: "Drink" } as const;
 export type TipoPublicacao = keyof typeof TIPOS_PUBLICACAO;
+export const TIPOS_REGISTRO = { chopp: "Chopp", agua: TIPOS_PUBLICACAO.agua, drink: TIPOS_PUBLICACAO.drink, foto: TIPOS_PUBLICACAO.foto } as const;
+export type TipoRegistro = keyof typeof TIPOS_REGISTRO;
+
+export type FotoPublicada = { id: string; foto: string; criadoEm: string; tipo: TipoRegistro };
 
 export type MensagemFeed = {
   id: string;
@@ -76,5 +80,6 @@ export type MensagemFeed = {
   mensagemId?: string | null;
   foto?: string | null;
   tipoPublicacao?: TipoPublicacao | null;
+  volumeCopoMl?: number | null;
   criadoEm: string; // ISO
 };

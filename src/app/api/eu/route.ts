@@ -1,10 +1,11 @@
 import { perfilEhAdmin } from "@/lib/acesso-admin";
-import { comAcessoEvento, limparTexto } from "@/lib/api";
+import { comAcessoEvento, festaEncerrada, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
 import { equipeOficial } from "@/lib/equipes";
-import { apagarFotos, salvarFoto } from "@/lib/fotos";
+import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
+import { avisarMudancaPodio } from "@/lib/notificacoes";
 import { calcularDashboard, calcularSocial, chaveArea, fotoPerfilPublica, selfiePublica } from "@/lib/stats";
-import type { Participante, SelfiePerfil } from "@/lib/types";
+import { TIPOS_REGISTRO, type FotoPublicada, type Participante, type SelfiePerfil, type TipoRegistro } from "@/lib/types";
 
 async function responderPerfil(eu: Participante) {
   const [{ participantes, copos, mensagens, reacoes }, ajustes] = await Promise.all([db.listarFeed(), db.ajustes()]);
@@ -26,6 +27,15 @@ async function responderPerfil(eu: Participante) {
     const foto = selfiePublica(c);
     return foto ? [{ copoId: c.id, foto, criadoEm: c.criadoEm }] : [];
   });
+  const fotosPublicadas: FotoPublicada[] = [
+    ...selfies.map(({ copoId, foto, criadoEm }) => ({ id: copoId, foto, criadoEm, tipo: "chopp" as const })),
+    ...minhasPublicacoes.flatMap((m) => {
+      const foto = fotoUrl(m.foto ?? null);
+      return foto && !m.copoId && !m.mensagemId
+        ? [{ id: m.id, foto, criadoEm: m.criadoEm, tipo: m.tipoPublicacao ?? "foto" }]
+        : [];
+    }),
+  ].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
   return Response.json(
     {
       participante: { ...eu, fotoPerfil: fotoPerfilPublica(eu, selfieDoPerfil) },
@@ -48,6 +58,7 @@ async function responderPerfil(eu: Participante) {
       },
       fotos: selfies.slice(-6).map(({ foto }) => foto),
       selfiesPerfil: selfies.reverse(),
+      fotosPublicadas,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -72,6 +83,20 @@ async function _PATCH(req: Request) {
   const token = req.headers.get("x-token") ?? "";
   const eu = token ? await db.participantePorToken(token) : null;
   if (!eu) return Response.json({ erro: "Entre na festa para editar seu perfil." }, { status: 401 });
+
+  if (req.headers.get("content-type")?.startsWith("application/json")) {
+    const dados = await req.json().catch(() => null);
+    const { id, tipo } = dados ?? {};
+    if (typeof id !== "string" || !id || id.length > 128 || typeof tipo !== "string" || !Object.hasOwn(TIPOS_REGISTRO, tipo)) {
+      return Response.json({ erro: "Escolha a foto e o tipo de registro." }, { status: 400 });
+    }
+    const resultado = await db.editarTipoFoto(id, eu.id, tipo as TipoRegistro);
+    if (resultado === "encerrada") return festaEncerrada();
+    if (resultado === "ausente") return Response.json({ erro: "Essa foto não está disponível no seu perfil." }, { status: 404 });
+    if (resultado === "mudouChopp") avisarMudancaPodio();
+    const atualizado = await db.participantePorToken(token);
+    return atualizado ? responderPerfil(atualizado) : Response.json({ erro: "Participante não encontrado." }, { status: 404 });
+  }
 
   const form = await req.formData().catch(() => null);
   const nome = limparTexto(form?.get("nome"), 40);
