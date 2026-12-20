@@ -32,8 +32,10 @@ export const PERGUNTAS: Pergunta[] = [
     texto: "Qual time bebeu mais?",
     icone: <IconeTime />,
     responder: ({ areas }) => {
-      const time = areas.find((a) => a.copos > 0);
-      return time ? { destaque: time.area, detalhe: `${copos(time.copos)} · ${num(time.litros, 1)} L` } : null;
+      // A lista vem ordenada pela média; aqui a pergunta é pelo total.
+      const time = [...areas].sort((a, b) => b.copos - a.copos)[0];
+      if (!time?.copos) return null;
+      return { destaque: time.area, detalhe: `${copos(time.copos)} · ${num(time.litros, 1)} L` };
     },
     semResposta: "Nenhum time registrou copos ainda.",
   },

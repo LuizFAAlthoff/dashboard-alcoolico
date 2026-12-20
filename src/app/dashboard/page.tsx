@@ -791,16 +791,16 @@ function RankingAreas({ dados, compacto = false }: { dados: Dashboard["areas"]; 
               <div className="flex items-baseline justify-between gap-2">
                 <p className="wrap-anywhere text-sm font-medium">{area.area}</p>
                 <p className="shrink-0 text-sm font-semibold tabular-nums">
-                  {num(area.copos)}{" "}
+                  {num(area.mediaPorPessoa, 1)}{" "}
                   <span className="text-xs font-normal text-muted-foreground">
-                    {area.copos === 1 ? "copo" : "copos"}
+                    por pessoa · {num(area.copos)} {area.copos === 1 ? "copo" : "copos"}, {num(area.pessoas)} {area.pessoas === 1 ? "pessoa" : "pessoas"}
                   </span>
                 </p>
               </div>
               <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-secondary ring-1 ring-inset ring-foreground/[0.06]">
                 <div
                   className="h-full rounded-full bg-cerveja"
-                  style={{ width: `${(area.copos / areas[0].copos) * 100}%` }}
+                  style={{ width: `${(area.mediaPorPessoa / areas[0].mediaPorPessoa) * 100}%` }}
                 />
               </div>
             </div>

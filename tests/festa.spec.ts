@@ -1365,6 +1365,8 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
   };
 
   const ana = await cadastrar("Ana Pioneira", "Vendas");
+  // Vendas tem 2 pessoas e só Ana bebe (média 0,5): com 3 de 3, Analistas de Dados passa na média por pessoa.
+  await cadastrar("Eva Vendas", "Vendas");
   const time = [await cadastrar("Bia Dados", "Analistas de Dados"), await cadastrar("Caio Dados", "Analistas de Dados"), await cadastrar("Duda Dados", "Analistas de Dados")];
   await registrar(ana);
   const copoBia = await registrar(time[0]);

@@ -119,7 +119,8 @@ export function calcularDashboard(
       litros: g.volumeMl / 1000,
       mediaPorPessoa: g.copos / g.pessoas,
     }))
-    .sort((a, b) => b.copos - a.copos || b.mediaPorPessoa - a.mediaPorPessoa);
+    // Times têm tamanhos muito diferentes: o ranking é pela média de copos por pessoa cadastrada.
+    .sort((a, b) => b.mediaPorPessoa - a.mediaPorPessoa || b.copos - a.copos);
 
   // ---- Série temporal em baldes de 15 min
   const BALDE = INTERVALO_SERIE_MIN * MIN;
@@ -529,16 +530,20 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
   let consumidoMl = 0;
   let marco = 0;
 
-  /** Acompanha um placar e anuncia quando outro competidor passa o líder anunciado. */
-  function placar(tipo: "virada-time" | "lider", texto: (novo: string, antigo: string) => string) {
+  /**
+   * Acompanha um placar e anuncia quando outro competidor passa o líder anunciado.
+   * `tamanho` divide a contagem (times competem pela média por pessoa).
+   */
+  function placar(tipo: "virada-time" | "lider", texto: (novo: string, antigo: string) => string, tamanho: (chave: string) => number = () => 1) {
     const contagem = new Map<string, number>();
+    const valor = (chave: string) => (contagem.get(chave) ?? 0) / Math.max(1, tamanho(chave));
     let lider: string | null = null;
     let anunciado: string | null = null;
     let ultimoAnuncio = -Infinity;
     return (chave: string, copo: Copo) => {
       const total = (contagem.get(chave) ?? 0) + 1;
       contagem.set(chave, total);
-      if (lider === null || (chave !== lider && total > (contagem.get(lider) ?? 0))) lider = chave;
+      if (lider === null || (chave !== lider && valor(chave) > valor(lider))) lider = chave;
       const instante = Date.parse(copo.criadoEm);
       if (anunciado === null) {
         anunciado = lider;
@@ -550,7 +555,8 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
     };
   }
   const nomePessoa = (id: string) => pessoa.get(id)?.nome ?? "Alguém";
-  const contarTime = placar("virada-time", (novo, antigo) => `Virada no ranking: ${nomeTime(novo)} passou ${nomeTime(antigo)}!`);
+  const pessoasNoTime = (k: string) => [...(nomesTime.get(k)?.values() ?? [])].reduce((soma, n) => soma + n, 0);
+  const contarTime = placar("virada-time", (novo, antigo) => `Virada no ranking: ${nomeTime(novo)} passou ${nomeTime(antigo)}!`, pessoasNoTime);
   const contarPessoa = placar("lider", (novo, antigo) => `${nomePessoa(novo)} passou ${nomePessoa(antigo)} e assumiu a liderança!`);
 
   copos.forEach((copo, indice) => {
