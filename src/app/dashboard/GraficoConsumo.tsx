@@ -67,7 +67,8 @@ function AreaCerveja(props: AreaRevealShapeProps) {
   );
 }
 
-export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] }) {
+/** `semDica`: no telão ninguém passa o mouse; a caixinha só ficaria presa onde o cursor parou. */
+export default function GraficoConsumo({ serie, semDica = false }: { serie: Dashboard["serie"]; semDica?: boolean }) {
   const pontos = useMemo(() => {
     const primeiro = serie[0];
     if (!primeiro) return serie;
@@ -113,10 +114,12 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
             valor >= 1000 ? Intl.NumberFormat("pt-BR", { notation: "compact" }).format(valor) : num(valor)
           }
         />
-        <ChartTooltip
-          isAnimationActive={false}
-          content={<ChartTooltipContent labelFormatter={(valor) => rotulo(String(valor))} />}
-        />
+        {!semDica && (
+          <ChartTooltip
+            isAnimationActive={false}
+            content={<ChartTooltipContent labelFormatter={(valor) => rotulo(String(valor))} />}
+          />
+        )}
         <Area
           type="monotone"
           dataKey="acumulado"

@@ -868,6 +868,15 @@ h3 {
   font-size: clamp(10px, min(1.78dvh, 1vw), 44px);
 }
 
+.telao-ocioso,
+.telao-ocioso * {
+  cursor: none !important;
+}
+
+.telao-letreiro {
+  animation: telao-onda var(--duracao, 60s) linear infinite;
+}
+
 .telao-cerveja {
   background: linear-gradient(180deg, #ffd56e 0%, #f6b02a 30%, #e8960f 65%, #c2700c 100%);
 }
@@ -1008,7 +1017,7 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .telao-entra, .telao-vira, .telao-ken-burns, .telao-onda, .telao-onda-lenta, .telao-bolha,
+  .telao-letreiro, .telao-entra, .telao-vira, .telao-ken-burns, .telao-onda, .telao-onda-lenta, .telao-bolha,
   .telao-mais-um, .telao-brilho, .telao-aviso, .telao-pulso, .telao-chopp-titulo {
     animation: none !important;
   }

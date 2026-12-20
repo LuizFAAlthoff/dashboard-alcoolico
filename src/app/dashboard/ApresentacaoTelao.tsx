@@ -79,6 +79,34 @@ function useTelaAcesa() {
   }, []);
 }
 
+const OCIOSO_MS = 4_000;
+
+/** Verdadeiro depois de alguns segundos sem mexer mouse, teclado ou toque. */
+function useOcioso() {
+  const [ocioso, setOcioso] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const mexeu = () => {
+      setOcioso(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setOcioso(true), OCIOSO_MS);
+    };
+    const eventos = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
+    eventos.forEach((nome) => window.addEventListener(nome, mexeu, { passive: true }));
+    timer = setTimeout(() => setOcioso(true), OCIOSO_MS);
+    return () => {
+      clearTimeout(timer);
+      eventos.forEach((nome) => window.removeEventListener(nome, mexeu));
+    };
+  }, []);
+  // Esconde o cursor parado no meio da TV.
+  useEffect(() => {
+    document.documentElement.classList.toggle("telao-ocioso", ocioso);
+    return () => document.documentElement.classList.remove("telao-ocioso");
+  }, [ocioso]);
+  return ocioso;
+}
+
 export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }: {
   children: ReactNode;
   /** Presente enquanto a festa está rolando; sem ele (carregando ou encerrada) mostra `children`. */
@@ -88,6 +116,7 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
   telaCheia?: () => void;
 }) {
   useTelaAcesa();
+  const ocioso = useOcioso();
   const pronto = Boolean(dados);
   const reduzido = useMovimentoReduzido();
   const [emTelaCheia, setEmTelaCheia] = useState(true);
@@ -144,6 +173,9 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
           {offline && <span role="status" className="text-xs font-medium text-error">Sem conexão</span>}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Os controles somem quando ninguém mexe (a TV fica limpa); o QR Code continua para quem quer entrar. */}
+          <div className={cn("flex flex-wrap items-center justify-end gap-2 transition-opacity duration-700 has-[:focus-visible]:opacity-100",
+            pronto && ocioso && "opacity-0")}>
           {pronto && (
             <>
               <div role="group" aria-label="Telas do telão" className="flex flex-wrap gap-1 rounded-full border border-border bg-card p-1">
@@ -180,6 +212,7 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
           <Button type="button" variant="outline" size="touch" className="rounded-full" onClick={sair}>
             <Minimize2 aria-hidden="true" /> Sair do telão
           </Button>
+          </div>
           {pronto && cena.id === "painel" && (
             <Dialog open={qrAberto} onOpenChange={setQrAberto}>
               <DialogTrigger aria-label="Ampliar QR Code do convite" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -452,7 +485,7 @@ function AvisoNovoCopo({ feed }: { feed: Dashboard["feed"] }) {
   if (!aviso) return null;
   return (
     <div role="status" key={aviso.id}
-      className="telao-aviso fixed right-[1.4em] bottom-[1.4em] z-[70] flex max-w-[24em] text-[1.25em] items-center gap-[0.9em] overflow-hidden rounded-[1.2em] border-2 border-cerveja bg-card p-[0.8em] pr-[1.4em] shadow-[0_1em_2.5em_-0.6em_rgba(90,45,0,0.45)]">
+      className="telao-aviso fixed right-[1.4em] bottom-[4.4em] z-[70] flex max-w-[24em] text-[1.25em] items-center gap-[0.9em] overflow-hidden rounded-[1.2em] border-2 border-cerveja bg-card p-[0.8em] pr-[1.4em] shadow-[0_1em_2.5em_-0.6em_rgba(90,45,0,0.45)]">
       <AvatarPessoa foto={aviso.foto} nome={aviso.nome} className="size-[4em] ring-[0.2em] ring-cerveja" classNameIniciais="bg-secondary text-[1.2em] font-bold text-foreground" />
       <div className="min-w-0">
         <p className="text-[1em] font-semibold text-primary">Saúde! 🍻</p>
