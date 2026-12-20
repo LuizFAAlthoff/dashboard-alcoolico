@@ -37,7 +37,7 @@ const PERGUNTAS: Pergunta[] = [
     texto: "Qual time bebeu mais por pessoa?",
     icone: <IconeTimePorPessoa />,
     responder: ({ destaques: { areaMaisSedenta: time } }) =>
-      time ? { destaque: time.area, detalhe: `${num(time.mediaPorPessoa, 1)} copos por pessoa` } : null,
+      time ? { destaque: time.area, detalhe: `${num(time.mediaPorPessoa, 1)} ${Math.round(time.mediaPorPessoa * 10) === 10 ? "copo" : "copos"} por pessoa` } : null,
     semResposta: "Nenhum time registrou copos ainda.",
   },
   {

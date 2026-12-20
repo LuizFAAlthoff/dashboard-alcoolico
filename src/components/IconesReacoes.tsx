@@ -78,6 +78,16 @@ function Coracao({ className }: { className?: string }) {
   );
 }
 
+function FotoCapa({ className }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M5 11h5l2.5-4h7l2.5 4h5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2Z" fill={COR.ouro} {...traco} />
+      <circle cx="16" cy="18.5" r="4.8" fill={COR.espuma} {...traco} />
+      <path d="M24 15h1" {...traco} />
+    </Svg>
+  );
+}
+
 export function IconeReacao({
   tipo,
   className = "size-5",
@@ -100,5 +110,7 @@ export function IconeReacao({
       return <IconeSino className={className} />;
     case "amei":
       return <Coracao className={className} />;
+    case "foto-capa":
+      return <FotoCapa className={className} />;
   }
 }

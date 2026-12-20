@@ -50,8 +50,7 @@ for (const item of feed.itens) {
     foto: await foto(item.foto),
     legenda: item.legenda ?? null,
     criadoEm: item.criadoEm,
-    // Completa com zero os tipos de reação criados depois do backup.
-    contagens: { saude: 0, gelada: 0, fogo: 0, coroa: 0, risada: 0, sino: 0, amei: 0, ...item.contagens },
+    contagens: item.contagens ?? {},
     minhasReacoes: [],
     comentarios: await Promise.all(
       (item.comentarios ?? []).map(async (c) => ({ ...c, avatar: await foto(c.avatar) })),
@@ -63,8 +62,13 @@ itens.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
 const conteudo = `// Gerado por scripts/gerar-arquivo-testes.mjs a partir do backup do feed de produção
 // (testes feitos antes da festa). Não edite à mão: rode o script de novo.
 import type { ItemFeed } from "./stats";
+import type { TipoReacao } from "./types";
 
-export const ARQUIVO_TESTES: Extract<ItemFeed, { tipo: "copo" }>[] = ${JSON.stringify(itens, null, 2)};
+type CopoArquivado = Omit<Extract<ItemFeed, { tipo: "copo" }>, "contagens"> & {
+  contagens: Partial<Record<TipoReacao, number>>;
+};
+
+export const ARQUIVO_TESTES: CopoArquivado[] = ${JSON.stringify(itens, null, 2)};
 `;
 await fs.writeFile(destinoDados, conteudo);
 console.log(`${itens.length} posts e ${convertidas.size} fotos no arquivo de testes.`);

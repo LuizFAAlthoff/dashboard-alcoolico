@@ -3,7 +3,7 @@
 import { miniaturaFoto } from "@/lib/miniaturas";
 
 import { ChevronLeft, ChevronRight, CircleAlert, ImageIcon, Pause, Play, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { LinkPerfil } from "@/components/LinkPerfil";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
@@ -42,6 +42,18 @@ type Grupo = { id: string; titulo: string; subtitulo: string; fotos: FotoLinha[]
 type Modo = "pessoas" | "times" | "festa";
 
 const ROTULO_GRUPO: Record<Modo, string> = { pessoas: "Participante", times: "Time", festa: "" };
+
+function observarAncora(atualizar: () => void) {
+  window.addEventListener("hashchange", atualizar);
+  window.addEventListener("popstate", atualizar);
+  return () => {
+    window.removeEventListener("hashchange", atualizar);
+    window.removeEventListener("popstate", atualizar);
+  };
+}
+
+const ancoraAtual = () => window.location.hash;
+const ancoraInicial = () => "";
 
 function primeiroNome(nome: string) {
   return nome.trim().split(/\s+/)[0] ?? nome;
@@ -114,7 +126,9 @@ export default function LinhaDoTempoPage() {
   const [dados, setDados] = useState<LinhaDoTempo | null>(null);
   const [falhou, setFalhou] = useState(false);
   const [tentativa, setTentativa] = useState(0);
-  const [aba, setAba] = useState<"pessoas" | "times">("pessoas");
+  const ancora = useSyncExternalStore(observarAncora, ancoraAtual, ancoraInicial);
+  const [escolha, setEscolha] = useState<{ ancora: string; aba: "pessoas" | "times" } | null>(null);
+  const aba = escolha?.ancora === ancora ? escolha.aba : "pessoas";
   const [apresentacao, setApresentacao] = useState<{ modo: Modo; inicio: number } | null>(null);
   const botaoApresentacao = useRef<HTMLButtonElement | null>(null);
 
@@ -128,6 +142,12 @@ export default function LinhaDoTempoPage() {
   }, [tentativa]);
 
   const grupos = useMemo(() => (dados ? montarGrupos(dados) : null), [dados]);
+
+  useEffect(() => {
+    if (!grupos || aba !== "pessoas" || apresentacao || !ancora.startsWith("#participante-")) return;
+    const alvo = document.getElementById(ancora.slice(1));
+    alvo?.scrollIntoView({ block: "start" });
+  }, [aba, ancora, apresentacao, grupos]);
 
   const sair = useCallback(() => {
     setApresentacao(null);
@@ -178,10 +198,12 @@ export default function LinhaDoTempoPage() {
         </Empty>
       ) : (
         <>
-          <Tabs value={aba} onValueChange={(valor) => setAba(valor as "pessoas" | "times")}>
-            <TabsList aria-label="Agrupar selfies por">
-              <TabsTrigger value="pessoas">Pessoas</TabsTrigger>
-              <TabsTrigger value="times">Times</TabsTrigger>
+          <Tabs value={aba} onValueChange={(valor) => {
+            if (valor === "pessoas" || valor === "times") setEscolha({ ancora, aba: valor });
+          }}>
+            <TabsList aria-label="Agrupar selfies por" className="h-auto">
+              <TabsTrigger value="pessoas" className="min-h-11 px-3">Pessoas</TabsTrigger>
+              <TabsTrigger value="times" className="min-h-11 px-3">Times</TabsTrigger>
             </TabsList>
           </Tabs>
           <div className="grid gap-4 lg:grid-cols-2">

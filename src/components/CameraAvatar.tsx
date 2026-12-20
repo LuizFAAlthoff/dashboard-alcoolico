@@ -20,17 +20,24 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
   const circulo = useRef<HTMLDivElement>(null);
   const fluxo = useRef<MediaStream | null>(null);
   const entradaArquivo = useRef<HTMLInputElement>(null);
+  const entradaGaleria = useRef<HTMLInputElement>(null);
+  const botaoGaleria = useRef<HTMLButtonElement>(null);
   const botaoPrincipal = useRef<HTMLButtonElement>(null);
+  const pedidoCamera = useRef(0);
+  const fotoEntregue = useRef<string | null>(null);
+  const montada = useRef(false);
   const [estado, setEstado] = useState<Estado>("abrindo");
   const [foto, setFoto] = useState<FotoAvatar | null>(null);
   const [erro, setErro] = useState("");
 
   const pararCamera = useCallback(() => {
+    pedidoCamera.current += 1;
     fluxo.current?.getTracks().forEach((faixa) => faixa.stop());
     fluxo.current = null;
   }, []);
 
   const abrirCamera = useCallback(async () => {
+    const pedido = ++pedidoCamera.current;
     setErro("");
     if (!navigator.mediaDevices?.getUserMedia) {
       setEstado("sem-camera");
@@ -42,28 +49,35 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
         video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 1280 } },
         audio: false,
       });
+      if (pedido !== pedidoCamera.current) {
+        novo.getTracks().forEach((faixa) => faixa.stop());
+        return;
+      }
       fluxo.current = novo;
       if (video.current) {
         video.current.srcObject = novo;
         await video.current.play().catch(() => {});
       }
-      setEstado("ao-vivo");
+      if (pedido === pedidoCamera.current) setEstado("ao-vivo");
     } catch {
-      setErro("Não deu para abrir a câmera. Libere o acesso no navegador ou use a câmera do celular.");
+      if (pedido !== pedidoCamera.current) return;
+      setErro("Não deu para abrir a câmera. Tente a galeria ou a câmera do celular.");
       setEstado("sem-camera");
     }
   }, []);
 
   useEffect(() => {
+    montada.current = true;
     const inicio = setTimeout(() => void abrirCamera(), 0);
     return () => {
+      montada.current = false;
       clearTimeout(inicio);
       pararCamera();
     };
   }, [abrirCamera, pararCamera]);
 
   useEffect(() => () => {
-    if (foto) URL.revokeObjectURL(foto.previa);
+    if (foto && foto.previa !== fotoEntregue.current) URL.revokeObjectURL(foto.previa);
   }, [foto]);
 
   useEffect(() => {
@@ -80,13 +94,15 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
   }, [aoFechar]);
 
   useEffect(() => {
-    botaoPrincipal.current?.focus();
+    if (estado === "abrindo") botaoGaleria.current?.focus();
+    else botaoPrincipal.current?.focus();
   }, [estado]);
 
   async function capturar() {
     const v = video.current;
     const c = circulo.current;
     if (!v || !c || !v.videoWidth) return;
+    const pedido = pedidoCamera.current;
     // O vídeo usa object-cover: converte o círculo da tela para pixels do vídeo.
     const caixa = v.getBoundingClientRect();
     const guia = c.getBoundingClientRect();
@@ -110,6 +126,7 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
     const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
     canvas.width = 0;
     canvas.height = 0;
+    if (!montada.current || pedido !== pedidoCamera.current) return;
     if (!blob) {
       setErro("Não foi possível capturar a foto. Tente de novo.");
       return;
@@ -123,6 +140,7 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
     const arquivo = evento.target.files?.[0];
     evento.target.value = "";
     if (!arquivo) return;
+    setErro("");
     try {
       // Recorta o quadrado central da foto escolhida.
       const { blob: reduzida } = await comprimirFoto(arquivo, 1200, 0.9);
@@ -134,12 +152,15 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
       canvas.getContext("2d")!.drawImage(bitmap, (bitmap.width - lado) / 2, (bitmap.height - lado) / 2, lado, lado, 0, 0, LADO_SAIDA, LADO_SAIDA);
       bitmap.close();
       const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!montada.current) return;
       if (!blob) throw new Error();
       pararCamera();
       setFoto({ blob, previa: URL.createObjectURL(blob) });
       setEstado("revisando");
     } catch {
-      setErro("Não foi possível abrir essa foto. Tente outra.");
+      if (montada.current) setErro("Não foi possível abrir essa foto. Tente outra.");
     }
   }
 
@@ -152,6 +173,7 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
     if (!foto) return;
     // A URL da prévia passa a ser de quem recebeu a foto.
     const entregue = foto;
+    fotoEntregue.current = entregue.previa;
     setFoto(null);
     aoConfirmar(entregue);
   }
@@ -226,6 +248,7 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
       <div className="space-y-3 px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         {erro && estado !== "sem-camera" && <p role="alert" className="text-center text-sm text-[#ffb4a8]">{erro}</p>}
         <input ref={entradaArquivo} type="file" accept="image/*" capture="user" tabIndex={-1} className="sr-only" onChange={escolherArquivo} />
+        <input ref={entradaGaleria} type="file" accept="image/*" aria-label="Imagem da galeria" tabIndex={-1} className="sr-only" onChange={escolherArquivo} />
         {estado === "revisando" ? (
           <div className="grid grid-cols-2 gap-3">
             <Button type="button" size="action" variant="outline" onClick={tirarOutra} className="border-white/30 bg-transparent text-[#fffbf2] hover:bg-white/10 hover:text-[#fffbf2]">
@@ -250,6 +273,12 @@ export function CameraAvatar({ aoConfirmar, aoFechar }: { aoConfirmar: (foto: Fo
               <span className="size-[60px] rounded-full bg-[#f2a516]" />
             </button>
           </div>
+        )}
+        {estado !== "revisando" && (
+          <Button ref={botaoGaleria} type="button" size="action" variant="outline" onClick={() => entradaGaleria.current?.click()}
+            className="w-full border-white/30 bg-transparent text-[#fffbf2] hover:bg-white/10 hover:text-[#fffbf2]">
+            <ImageUp aria-hidden="true" /> Escolher da galeria
+          </Button>
         )}
       </div>
     </div>

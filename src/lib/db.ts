@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as esperar } from "node:timers/promises";
 import { neon } from "@neondatabase/serverless";
 import { COOLDOWN_SEGUNDOS, DEFAULTS } from "./config";
-import { chaveArea, chaveNome } from "./stats";
+import { calcularRankingIndividual, chaveArea, chaveNome } from "./stats";
 import type {
   Ajustes,
   AlvoReacao,
@@ -291,7 +291,9 @@ function bancoPostgres(url: string): Banco {
           SELECT 'liderPush', COALESCE((
             SELECT p.id FROM participantes p JOIN copos c ON c.participante_id = p.id
             GROUP BY p.id, p.nome
-            ORDER BY count(*) DESC, date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
+            ORDER BY count(*) DESC,
+              sum(COALESCE(c.volume_ml, (SELECT valor::double precision FROM ajustes WHERE chave = 'copoMl'), ${DEFAULTS.copoMl})) DESC,
+              date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
             LIMIT 1
           ), '')
           ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor
@@ -647,15 +649,8 @@ function bancoLocal(): Banco {
     }),
     registrarLiderPush: (somenteInicializar = false) => alterar((d) => {
       if (somenteInicializar && d.liderPush !== undefined) return false;
-      const totais = new Map<string, { copos: number; ultimo: string }>();
-      for (const c of d.copos) {
-        totais.set(c.participanteId, { copos: (totais.get(c.participanteId)?.copos ?? 0) + 1, ultimo: c.criadoEm });
-      }
-      const ranking = d.participantes.flatMap((p) => {
-        const total = totais.get(p.id);
-        return total ? [{ id: p.id, nome: p.nome, ...total }] : [];
-      }).sort((a, b) => b.copos - a.copos || a.ultimo.localeCompare(b.ultimo) || a.nome.localeCompare(b.nome));
-      const lider = ranking[0]?.id ?? "";
+      const ranking = calcularRankingIndividual(d.participantes, d.copos, d.ajustes.copoMl ?? DEFAULTS.copoMl);
+      const lider = ranking.find(({ copos }) => copos > 0)?.id ?? "";
       const mudou = d.liderPush !== lider;
       d.liderPush = lider;
       return mudou && !somenteInicializar;
