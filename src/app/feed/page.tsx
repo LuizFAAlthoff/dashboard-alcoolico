@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, CircleAlert, ImagePlus, MessageSquare, Plus, Send, X } from "lucide-react";
+import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, ImagePlus, MessageSquare, Plus, Repeat2, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
@@ -23,7 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { comprimirFoto, ErroResposta, hora, idEnvio, lerResposta, lerToken, num, publicarMomento, useToken } from "@/lib/cliente";
 import { ARQUIVO_TESTES } from "@/lib/arquivo-testes";
 import { contagensVazias, REACOES, ROTULOS_REACAO } from "@/lib/reacoes";
-import type { FeedDados, ItemFeed } from "@/lib/stats";
+import type { EventoFeed, FeedDados, ItemFeed } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type AlvoReacao, type TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -270,6 +270,15 @@ export default function FeedPage() {
   }
 
   const primeiraFoto = dados?.itens.find((item) => item.foto)?.id;
+  const linhas: ({ tipo: "item"; item: ItemFeed } | { tipo: "evento"; evento: EventoFeed })[] = dados
+    ? [
+        ...dados.itens.map((item) => ({ tipo: "item" as const, item })),
+        ...(dados.eventos ?? []).map((evento) => ({ tipo: "evento" as const, evento })),
+      ].sort((a, b) =>
+        Date.parse(b.tipo === "item" ? b.item.criadoEm : b.evento.criadoEm) - Date.parse(a.tipo === "item" ? a.item.criadoEm : a.evento.criadoEm) ||
+        // No mesmo instante, o evento (ex.: virada) aparece acima do copo que o provocou.
+        (a.tipo === "evento" ? -1 : 0) + (b.tipo === "evento" ? 1 : 0))
+    : [];
   return (
     <main className="mx-auto w-full max-w-[820px] space-y-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
@@ -376,11 +385,15 @@ export default function FeedPage() {
       {dados ? (
         dados.itens.length ? (
           <ul className="space-y-3.5">
-            {dados.itens.map((item) => (
-              <li key={`${item.tipo}-${item.id}`}>
+            {linhas.map((linha) => linha.tipo === "evento" ? (
+              <li key={`evento-${linha.evento.id}`}>
+                <CardEventoFeed evento={linha.evento} />
+              </li>
+            ) : (
+              <li key={`${linha.item.tipo}-${linha.item.id}`}>
                 <CardItemFeed
-                  item={item}
-                  fotoPrioritaria={item.id === primeiraFoto}
+                  item={linha.item}
+                  fotoPrioritaria={linha.item.id === primeiraFoto}
                   podeInteragir={Boolean(token && !dados.encerradaEm)}
                   popId={popId}
                   aoReagir={alternarReacao}
@@ -448,6 +461,25 @@ export default function FeedPage() {
 }
 
 const semAcao = async () => false;
+
+const ICONES_EVENTO = { primeiro: Beer, estoque: Gauge, "virada-time": Repeat2, lider: Crown } as const;
+
+/** Narração automática da festa (primeiro copo, marcos do barril e viradas no ranking). */
+function CardEventoFeed({ evento }: { evento: EventoFeed }) {
+  const Icone = ICONES_EVENTO[evento.tipo];
+  return (
+    <article aria-label="Narração da festa" className="flex items-center gap-3 rounded-xl border border-dashed border-cerveja/70 bg-cerveja/10 px-3.5 py-2.5">
+      <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-cerveja/30 text-primary">
+        <Icone className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold tracking-wide text-primary uppercase">CHOPP BI informa</p>
+        <p className="wrap-anywhere text-sm/5 font-semibold">{evento.texto}</p>
+      </div>
+      <time dateTime={evento.criadoEm} className="shrink-0 text-xs text-muted-foreground tabular-nums">{hora(evento.criadoEm)}</time>
+    </article>
+  );
+}
 
 /**
  * Posts dos testes feitos antes da festa, guardados no código (src/lib/arquivo-testes.ts).

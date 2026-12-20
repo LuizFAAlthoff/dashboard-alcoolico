@@ -3,12 +3,14 @@ import { comAcessoEvento, limparTexto } from "@/lib/api";
 import { db } from "@/lib/db";
 import { equipeOficial } from "@/lib/equipes";
 import { apagarFotos, salvarFoto } from "@/lib/fotos";
-import { calcularDashboard, chaveArea, fotoPerfilPublica, selfiePublica } from "@/lib/stats";
+import { calcularDashboard, calcularSocial, chaveArea, fotoPerfilPublica, selfiePublica } from "@/lib/stats";
 import type { Participante, SelfiePerfil } from "@/lib/types";
 
 async function responderPerfil(eu: Participante) {
-  const [{ participantes, copos }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
+  const [{ participantes, copos, mensagens, reacoes }, ajustes] = await Promise.all([db.listarFeed(), db.ajustes()]);
   const painel = calcularDashboard(participantes, copos, ajustes);
+  const social = calcularSocial(participantes, copos, mensagens, reacoes);
+  const minhasPublicacoes = mensagens.filter((m) => m.participanteId === eu.id);
   const idx = painel.ranking.findIndex((r) => r.id === eu.id);
   const minhaLinha = idx >= 0 ? painel.ranking[idx] : null;
   const posicao = minhaLinha && minhaLinha.copos > 0 ? idx + 1 : null;
@@ -36,6 +38,14 @@ async function responderPerfil(eu: Participante) {
       posicaoArea,
       totalAreas: areasComCopos.length,
       ultimoCopo: meus.at(-1)?.criadoEm ?? null,
+      medalhas: social.medalhas[eu.id] ?? [],
+      resumo: {
+        aguas: minhasPublicacoes.filter((m) => m.tipoPublicacao === "agua").length,
+        drinks: minhasPublicacoes.filter((m) => m.tipoPublicacao === "drink").length,
+        fotos: selfies.length + minhasPublicacoes.filter((m) => m.foto).length,
+        recados: minhasPublicacoes.filter((m) => !m.tipoPublicacao).length,
+        participantes: participantes.length,
+      },
       fotos: selfies.slice(-6).map(({ foto }) => foto),
       selfiesPerfil: selfies.reverse(),
     },

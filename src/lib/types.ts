@@ -39,7 +39,11 @@ export type Ajustes = {
   inicioContagem: string;
   fimContagem: string;
   encerradaEm?: string;
+  /** Missão relâmpago lançada pela organização (some sozinha depois de `fim`). */
+  missao?: Missao | null;
 };
+
+export type Missao = { texto: string; inicio: string; fim: string };
 
 export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino" | "amei" | "foto-capa";
 

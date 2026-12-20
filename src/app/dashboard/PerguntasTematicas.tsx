@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { Droplets, Heart, MessagesSquare } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { IconeCopos, IconeTime, IconeTimePorPessoa, IconeUltimaHora } from "@/components/IconesChopp";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { num } from "@/lib/cliente";
@@ -10,6 +11,10 @@ type Resposta = { destaque: string; detalhe: string } | null;
 type Pergunta = { id: string; texto: string; icone: ReactNode; responder: (dados: Dashboard) => Resposta; semResposta: string };
 
 const copos = (n: number) => `${num(n)} ${n === 1 ? "copo" : "copos"}`;
+const plural = (n: number, um: string, varios: string) => `${num(n)} ${n === 1 ? um : varios}`;
+const iconeSocial = (icone: ReactNode) => (
+  <span className="grid size-7 place-items-center rounded-full bg-cerveja/30 text-primary [&_svg]:size-4!">{icone}</span>
+);
 
 const PERGUNTAS: Pergunta[] = [
   {
@@ -48,9 +53,44 @@ const PERGUNTAS: Pergunta[] = [
       embalado ? { destaque: embalado.nome, detalhe: `${copos(embalado.naJanela)} na última hora` } : null,
     semResposta: "Ninguém registrou copos na última hora.",
   },
+  {
+    id: "foto-curtida",
+    texto: "Qual a foto mais curtida da festa?",
+    icone: iconeSocial(<Heart />),
+    responder: ({ social }) =>
+      social?.fotoMaisCurtida ? { destaque: social.fotoMaisCurtida.nome, detalhe: plural(social.fotoMaisCurtida.total, "reação", "reações") } : null,
+    semResposta: "Nenhuma foto recebeu reações ainda.",
+  },
+  {
+    id: "hidratado",
+    texto: "Quem está mais hidratado?",
+    icone: iconeSocial(<Droplets />),
+    responder: ({ social }) =>
+      social?.maisHidratado ? { destaque: social.maisHidratado.nome, detalhe: plural(social.maisHidratado.total, "copo de água", "copos de água") } : null,
+    semResposta: "Ninguém registrou copo de água ainda.",
+  },
+  {
+    id: "feed",
+    texto: "Quem mais movimentou o feed?",
+    icone: iconeSocial(<MessagesSquare />),
+    responder: ({ social }) =>
+      social?.maisAtivoFeed ? { destaque: social.maisAtivoFeed.nome, detalhe: plural(social.maisAtivoFeed.total, "recado ou comentário", "recados e comentários") } : null,
+    semResposta: "O feed ainda está esperando o primeiro recado.",
+  },
 ];
 
-export function PerguntasTematicas({ dados, headingId }: { dados: Dashboard; headingId: string }) {
+const ROTACAO_TELAO_MS = 12_000;
+const PERGUNTAS_SOCIAIS = new Set(["foto-curtida", "hidratado", "feed"]);
+
+export function PerguntasTematicas({ dados, headingId, compacto = false }: { dados: Dashboard; headingId: string; compacto?: boolean }) {
+  // No telão não cabem as sete perguntas: alterna entre as de consumo e as que premiam todo mundo.
+  const [sociais, setSociais] = useState(false);
+  useEffect(() => {
+    if (!compacto) return;
+    const intervalo = setInterval(() => setSociais((atual) => !atual), ROTACAO_TELAO_MS);
+    return () => clearInterval(intervalo);
+  }, [compacto]);
+  const perguntas = compacto ? PERGUNTAS.filter((p) => PERGUNTAS_SOCIAIS.has(p.id) === sociais) : PERGUNTAS;
   return (
     <Card role="region" aria-labelledby={headingId} className="min-w-0 gap-2 border border-border bg-card ring-0">
       <CardHeader>
@@ -58,7 +98,7 @@ export function PerguntasTematicas({ dados, headingId }: { dados: Dashboard; hea
       </CardHeader>
       <CardContent>
         <dl className="divide-y divide-border">
-          {PERGUNTAS.map((pergunta) => {
+          {perguntas.map((pergunta) => {
             const resposta = pergunta.responder(dados);
             return (
               <div key={pergunta.id} className="relative py-1.5 pl-9 first:pt-0 last:pb-0">

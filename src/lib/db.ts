@@ -69,6 +69,15 @@ interface Banco {
   salvarAjustes(a: Partial<Ajustes>): Promise<Ajustes>;
 }
 
+function lerMissao(valor: string): Ajustes["missao"] {
+  try {
+    const missao = JSON.parse(valor) as Ajustes["missao"];
+    return missao && typeof missao.texto === "string" && typeof missao.fim === "string" ? missao : null;
+  } catch {
+    return null;
+  }
+}
+
 const novoToken = () => randomBytes(24).toString("base64url");
 const TRAVA_FESTA = 1820461561;
 const identidade = (nome: string, area: string) => JSON.stringify([chaveNome(nome), chaveArea(area)]);
@@ -475,7 +484,7 @@ function bancoPostgres(url: string): Banco {
         sql`DELETE FROM copos c RETURNING CASE WHEN ${manterPerfis} AND EXISTS (
           SELECT 1 FROM participantes p WHERE p.foto_perfil = c.foto
         ) THEN NULL ELSE c.foto END AS foto`,
-        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm')`,
+        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm', 'missao')`,
         ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
       const rows = [...registros, ...publicacoes, ...perfis] as { foto: string | null }[];
@@ -500,6 +509,7 @@ function bancoPostgres(url: string): Banco {
         if (r.chave === "encerradaEm") a.encerradaEm = iso(r.valor);
         if (r.chave === "copoMl" || r.chave === "estoqueLitros") a[r.chave] = Number(r.valor);
         if (r.chave === "inicioContagem" || r.chave === "fimContagem") a[r.chave] = r.valor;
+        if (r.chave === "missao") a.missao = lerMissao(r.valor);
       }
       return a;
     },
@@ -513,7 +523,7 @@ function bancoPostgres(url: string): Banco {
           ) WHERE volume_ml IS NULL`,
         ]),
         ...Object.entries(novos).map(([chave, valor]) => sql`
-          INSERT INTO ajustes (chave, valor) VALUES (${chave}, ${String(valor)})
+          INSERT INTO ajustes (chave, valor) VALUES (${chave}, ${typeof valor === "object" ? JSON.stringify(valor) : String(valor)})
           ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`),
       ]);
       return this.ajustes();
@@ -814,6 +824,7 @@ function bancoLocal(): Banco {
         delete d.lembretePush;
         delete d.ajustes.reservaLiberada;
         delete d.ajustes.encerradaEm;
+        delete d.ajustes.missao;
         return fotos.filter((f): f is string => !!f && !preservadas.has(f));
       }),
     encerrarFesta: () =>

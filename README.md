@@ -28,11 +28,21 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 | `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
 | `/linha-do-tempo` | Tela **Linha do tempo** (aba “Timeline” no celular): selfies por participante ou por time, com número do copo ou nome e horário. As fotos podem ser ampliadas. “Iniciar apresentação” passa todas as selfies da festa em ordem de horário, com fade entre as fotos. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
 | `/perfil` | Resumo pessoal, edição de nome e equipe, compartilhamento do link e carrossel de selfies. Como foto de perfil, a pessoa pode enviar uma imagem ou escolher uma selfie visível do próprio histórico. Ao mudar de equipe, seus copos passam a contar para a nova equipe. No celular, abre pelo avatar no canto superior direito. |
+| `/tv` | Atalho para a TV do local: abre o painel direto no **Modo telão** (Painel, QR Code e fotos em rotação). Use **Tela cheia** no cabeçalho do telão. |
 | `/admin` | Organizador com cadastro autorizado entra por **Meu perfil → Administração**. O acesso por senha também funciona quando configurado. A sessão administrativa dura oito horas. Permite corrigir o volume, moderar o feed, ajustar o estoque e definir o início e o fim da contagem do copo Esperado (padrão: horário da festa). Use **Zerar registros** para preparar a festa mantendo os perfis e seus acessos. Em **Perfis cadastrados**, exclua individualmente as contas de teste. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
 
 A festa está prevista para **20/12/2026, das 11h30 às 18h, no horário de Florianópolis**. A previsão de fim do estoque usa o volume dos últimos 60 minutos e considera cinco registros como amostra mínima. Durante a festa, quando o estoque tende a passar do horário de encerramento, o painel indica que deve durar até as 18h.
 
 Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
+
+### Dinâmicas da festa
+
+- **Forecast do barril:** com amostra suficiente, o painel e o início mostram “Nesse ritmo, o chopp acaba às …” ou que o chopp dura até o fim da festa.
+- **Narração no feed:** cards “CHOPP BI informa” calculados a partir dos registros: primeiro copo, metade/1/4/10% do barril, barril seco, viradas na liderança de times e de pessoas (mínimo de 3 copos e 10 minutos entre viradas do mesmo tipo). Nada é gravado no banco: apagar um copo recalcula a narração.
+- **Medalhas:** Early Adopter (primeiro copo), Hidratação em dia (água depois de um chopp), Influencer da Confra (foto com mais reações), Time Completo (time com 2+ pessoas, todas com algum registro) e Saideira (último copo). Aparecem no ranking, no pódio e em **Meu perfil**.
+- **Perguntas temáticas:** foto mais curtida, quem está mais hidratado e quem mais movimentou o feed. No telão, as perguntas alternam a cada 12 segundos.
+- **Missão relâmpago:** em **Administração → Missão relâmpago**, escolha uma missão pronta ou escreva uma e defina a duração. O banner aparece no topo de todas as telas da festa (menos cadastro, admin e retrospectiva) e os aparelhos inscritos recebem uma notificação.
+- **Resumo da Confra:** em **Meu perfil**, **Gerar meu resumo** cria uma imagem (1080 × 1350) com copos, posição, litros, água e medalhas para compartilhar ou baixar.
 
 ## Verificar mudanças
 

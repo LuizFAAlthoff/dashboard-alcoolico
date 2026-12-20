@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { adminPorPerfilConfigurado, gravarSessaoAdmin, senhaAdminValida, temAcessoAdmin, tokenDoPerfil, tokenEhDeAdmin } from "@/lib/acesso-admin";
 import { caminhoCompartilhamento, caminhoConvite, chaveEvento } from "@/lib/acesso-evento";
-import { comErros } from "@/lib/api";
+import { comErros, limparTexto } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos, fotoUrl } from "@/lib/fotos";
-import { agendarNotificacao, avisarRetrospectiva } from "@/lib/notificacoes";
+import { agendarNotificacao, avisarMissao, avisarRetrospectiva } from "@/lib/notificacoes";
 
 export const maxDuration = 60;
 
@@ -79,6 +79,22 @@ async function _POST(req: Request) {
       }
       return Response.json({ ajustes: await db.salvarAjustes({ copoMl, estoqueLitros, ...janela }) });
     }
+    case "missao": {
+      const texto = limparTexto(body.texto, 120);
+      const minutos = Number(body.minutos);
+      if (texto.length < 3) return Response.json({ erro: "Escreva a missão (pelo menos 3 caracteres)." }, { status: 400 });
+      if (!Number.isInteger(minutos) || minutos < 1 || minutos > 120) {
+        return Response.json({ erro: "Escolha uma duração entre 1 e 120 minutos." }, { status: 400 });
+      }
+      if ((await db.ajustes()).encerradaEm) return Response.json({ erro: "A festa já foi encerrada." }, { status: 409 });
+      const inicio = new Date();
+      const missao = { texto, inicio: inicio.toISOString(), fim: new Date(inicio.getTime() + minutos * 60_000).toISOString() };
+      const ajustes = await db.salvarAjustes({ missao });
+      avisarMissao(texto, missao.inicio);
+      return Response.json({ ajustes });
+    }
+    case "encerrarMissao":
+      return Response.json({ ajustes: await db.salvarAjustes({ missao: null }) });
     case "liberarReserva":
       return Response.json({ ajustes: await db.salvarAjustes({ reservaLiberada: true }) });
     case "encerrarFesta": {

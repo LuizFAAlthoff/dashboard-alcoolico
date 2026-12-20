@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, Pencil, RefreshCw, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,6 +19,14 @@ import { deCampoLocal, paraCampoLocal } from "@/lib/contagem";
 import { TIPOS_PUBLICACAO, type Ajustes, type TipoPublicacao } from "@/lib/types";
 import type { EnvioRetrospectiva } from "@/lib/notificacoes";
 import { cn } from "@/lib/utils";
+
+const MISSOES_PRONTAS = [
+  "Selfie com alguém de outro time!",
+  "Rodada da água: registre um copo de água!",
+  "Brinde coletivo: foto do seu grupo brindando!",
+  "Foto com a organização da festa!",
+];
+const DURACOES_MISSAO = [5, 10, 15, 30];
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
 type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string; foto?: string | null; tipoPublicacao?: TipoPublicacao | null };
@@ -97,6 +105,9 @@ export default function Admin() {
   const [emEdicao, setEmEdicao] = useState<CopoAdmin | null>(null);
   const [fotoOculta, setFotoOculta] = useState(false);
   const [confirmacao, setConfirmacao] = useState("");
+  const [textoMissao, setTextoMissao] = useState(MISSOES_PRONTAS[0]);
+  const [minutosMissao, setMinutosMissao] = useState(15);
+  const [relogio, setRelogio] = useState(0);
   const operacao = useRef(false);
   const gatilho = useRef<HTMLButtonElement | null>(null);
   const tituloCopos = useRef<HTMLHeadingElement>(null);
@@ -128,6 +139,16 @@ export default function Admin() {
         }
       });
     return () => controle.abort();
+  }, []);
+
+  useEffect(() => {
+    const tique = () => setRelogio(Date.now());
+    const primeiro = setTimeout(tique, 0);
+    const intervalo = setInterval(tique, 30_000);
+    return () => {
+      clearTimeout(primeiro);
+      clearInterval(intervalo);
+    };
   }, []);
 
   async function executar(acao: () => Promise<void>) {
@@ -200,6 +221,23 @@ export default function Admin() {
       const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "liberarReserva" });
       setEstado((anterior) => anterior && { ...anterior, ajustes });
       setMensagem({ texto: `Reserva liberada. Estoque disponível para o evento: ${num(ajustes.estoqueLitros + RESERVA_LITROS)} L.` });
+    });
+  }
+
+  function lancarMissao(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    void executar(async () => {
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "missao", texto: textoMissao, minutos: minutosMissao });
+      setEstado((anterior) => anterior && { ...anterior, ajustes });
+      setMensagem({ texto: `Missão lançada por ${minutosMissao} min.` });
+    });
+  }
+
+  function encerrarMissao() {
+    void executar(async () => {
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "encerrarMissao" });
+      setEstado((anterior) => anterior && { ...anterior, ajustes });
+      setMensagem({ texto: "Missão encerrada." });
     });
   }
 
@@ -291,6 +329,8 @@ export default function Admin() {
     });
   }
 
+  const missao = estado?.ajustes.missao;
+  const missaoAtiva = missao && Date.parse(missao.fim) > relogio ? missao : null;
   const retorno = <Link href="/dashboard" className={cn(buttonVariants({ size: "touch", variant: "ghost" }), "-ml-2 w-fit px-2 text-muted-foreground")}><ArrowLeft className="size-5" aria-hidden="true" /> Painel</Link>;
   const aviso = mensagem && (
     <Alert variant={mensagem.erro ? "destructive" : "default"} role={mensagem.erro ? "alert" : "status"} className="p-3">
@@ -358,6 +398,43 @@ export default function Admin() {
           )}
         </CardContent>
       </Card>
+      {!estado.ajustes.encerradaEm && (
+        <Card className="border border-border ring-0" role="region" aria-labelledby="missao-admin">
+          <CardHeader>
+            <h2 id="missao-admin" className="flex items-center gap-2 text-lg font-semibold"><Zap className="size-5 text-primary" aria-hidden="true" /> Missão relâmpago</h2>
+            <p className="text-sm text-muted-foreground">Um aviso no topo do app (e nas notificações) por alguns minutos.</p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {missaoAtiva && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cerveja/60 bg-cerveja/10 p-3">
+                <p className="min-w-0 text-sm"><strong className="font-semibold">No ar até {hora(missaoAtiva.fim)}:</strong> {missaoAtiva.texto}</p>
+                <Button type="button" size="touch" variant="outline" disabled={ocupado} onClick={encerrarMissao}>Encerrar missão</Button>
+              </div>
+            )}
+            <form onSubmit={lancarMissao} className="space-y-3" aria-busy={ocupado}>
+              <div role="group" aria-label="Missões prontas" className="flex flex-wrap gap-2">
+                {MISSOES_PRONTAS.map((pronta) => (
+                  <Button key={pronta} type="button" size="sm" variant={textoMissao === pronta ? "secondary" : "outline"}
+                    aria-pressed={textoMissao === pronta} className="min-h-9" onClick={() => setTextoMissao(pronta)}>{pronta}</Button>
+                ))}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <Field className="gap-2"><FieldLabel htmlFor="texto-missao">Texto da missão</FieldLabel>
+                  <Input id="texto-missao" value={textoMissao} onChange={(e) => setTextoMissao(e.target.value)} maxLength={120} required minLength={3}
+                    className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="duracao-missao">Duração</FieldLabel>
+                  <select id="duracao-missao" value={minutosMissao} onChange={(e) => setMinutosMissao(Number(e.target.value))}
+                    className="h-12 rounded-lg border border-input bg-background px-3 text-base">
+                    {DURACOES_MISSAO.map((m) => <option key={m} value={m}>{m} min</option>)}
+                  </select></Field>
+              </div>
+              <Button size="touch" type="submit" disabled={ocupado || textoMissao.trim().length < 3}>
+                <Zap className="size-4" aria-hidden="true" /> {missaoAtiva ? "Trocar missão" : "Lançar missão"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)] lg:grid-rows-[auto_1fr]">
           <Card className="border border-border ring-0" role="region" aria-labelledby="ajustes">
             <CardHeader><h2 id="ajustes" className="text-lg font-semibold">Ajustes da festa</h2></CardHeader>

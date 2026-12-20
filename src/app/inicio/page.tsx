@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownUp, CircleAlert } from "lucide-react";
+import { ArrowDownUp, CircleAlert, TrendingDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { LinkBotaoChopp } from "@/components/BotaoChopp";
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { lerResposta, num, useToken } from "@/lib/cliente";
 import { HORARIO_FESTA } from "@/lib/config";
 import { litrosEsperados } from "@/lib/contagem";
+import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
 
 const ATUALIZAR_MS = 5000;
@@ -165,6 +166,7 @@ export default function Inicio() {
               </li>
             </ul>
           </section>
+          <Forecast dados={dados} />
         </>
       ) : offline ? (
         <Alert>
@@ -184,6 +186,20 @@ export default function Inicio() {
 
       <BarraInferior atual="inicio" />
     </main>
+  );
+}
+
+function Forecast({ dados }: { dados: Dashboard }) {
+  const previsao = calcularPrevisaoEstoque(dados.kpis, dados.agora);
+  const texto = previsao.horario
+    ? `Nesse ritmo, o chopp acaba às ${previsao.data ? `${previsao.data}, ` : ""}${previsao.texto}`
+    : previsao.duraAteOFim ? previsao.texto : previsao.texto === "Esgotado" ? "O barril secou!" : null;
+  if (!texto || dados.ajustes.encerradaEm) return null;
+  return (
+    <p role="status" aria-label="Previsão do barril"
+      className="mx-auto flex w-full max-w-xl items-center gap-2 rounded-xl border border-cerveja/55 bg-cerveja/10 px-3 py-2 text-sm font-medium tabular-nums">
+      <TrendingDown className="size-4 shrink-0 text-primary" aria-hidden="true" /> {texto}
+    </p>
   );
 }
 

@@ -1,6 +1,6 @@
 import { comAcessoEvento } from "@/lib/api";
 import { db } from "@/lib/db";
-import { calcularFeed } from "@/lib/stats";
+import { calcularEventosFeed, calcularFeed, eventosVisiveis } from "@/lib/stats";
 
 async function _GET(req: Request) {
   const token = req.headers.get("x-token") ?? "";
@@ -9,8 +9,10 @@ async function _GET(req: Request) {
     db.listarFeed(),
     db.ajustes(),
   ]);
+  const feed = calcularFeed(dados.participantes, dados.copos, dados.mensagens, dados.reacoes, eu?.id ?? null);
+  const eventos = eventosVisiveis(calcularEventosFeed(dados.participantes, dados.copos, ajustes), feed.itens);
   return Response.json(
-    { ...calcularFeed(dados.participantes, dados.copos, dados.mensagens, dados.reacoes, eu?.id ?? null), encerradaEm: ajustes.encerradaEm },
+    { ...feed, eventos, encerradaEm: ajustes.encerradaEm },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

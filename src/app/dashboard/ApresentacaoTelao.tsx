@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Camera, ChevronLeft, ChevronRight, Images, Minimize2, Pause, Play, QrCode } from "lucide-react";
+import { BarChart3, Camera, ChevronLeft, ChevronRight, Images, Maximize, Minimize2, Pause, Play, QrCode } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { IconeReacao } from "@/components/IconesReacoes";
 import { LogoChoppBi } from "@/components/IconesChopp";
@@ -40,12 +40,23 @@ function useRotacao(ativa: boolean, duracao: number, avancar: () => void) {
   }, [ativa, duracao]);
 }
 
-export function ApresentacaoTelao({ children, pronto, offline, sair }: {
+export function ApresentacaoTelao({ children, pronto, offline, sair, telaCheia }: {
   children: ReactNode;
   pronto: boolean;
   offline: boolean;
   sair: () => void;
+  telaCheia?: () => void;
 }) {
+  const [emTelaCheia, setEmTelaCheia] = useState(true);
+  useEffect(() => {
+    const atualizar = () => setEmTelaCheia(Boolean(document.fullscreenElement) || !document.fullscreenEnabled);
+    const quadro = setTimeout(atualizar, 0);
+    document.addEventListener("fullscreenchange", atualizar);
+    return () => {
+      clearTimeout(quadro);
+      document.removeEventListener("fullscreenchange", atualizar);
+    };
+  }, []);
   const [selecionada, setSelecionada] = useState<(typeof CENAS)[number]["id"]>("painel");
   const [pausada, setPausada] = useState(false);
   const [qrAberto, setQrAberto] = useState(false);
@@ -85,6 +96,11 @@ export function ApresentacaoTelao({ children, pronto, offline, sair }: {
                 {pausada ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
               </Button>
             </>
+          )}
+          {telaCheia && !emTelaCheia && (
+            <Button type="button" variant="outline" size="touch" className="rounded-full" onClick={telaCheia}>
+              <Maximize aria-hidden="true" /> Tela cheia
+            </Button>
           )}
           <Button type="button" variant="outline" size="touch" className="rounded-full" onClick={sair}>
             <Minimize2 aria-hidden="true" /> Sair do telão
