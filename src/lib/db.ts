@@ -902,8 +902,10 @@ const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
  * instância. Dezenas de celulares atualizam o painel e o feed a cada poucos segundos: as
  * requisições simultâneas passam a compartilhar a mesma consulta. Qualquer escrita nesta
  * instância descarta a memória, então quem acabou de registrar vê o próprio registro.
+ * 5 s (os celulares atualizam a cada 8 s) mantém a transferência do banco bem abaixo da
+ * cota mensal do Neon gratuito (5 GB): cada leitura do feed traz todos os registros da festa.
  */
-const MEMORIA_MS = 1500;
+const MEMORIA_MS = 5000;
 const LEITURAS_MEMORIZADAS = new Set(["listarFeed", "ajustes", "tudo"]);
 const SOMENTE_LEITURA = new Set([
   "participantePorToken", "participantePorNomeArea", "listarInscricoesPush", "ultimoCopo", "copoPorId",

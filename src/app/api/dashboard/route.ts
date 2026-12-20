@@ -8,7 +8,7 @@ async function _GET() {
   agendarLembrete(ajustes, copos);
   const painel = calcularDashboard(participantes, copos, ajustes, ajustes.encerradaEm ? Date.parse(ajustes.encerradaEm) : undefined);
   return Response.json({ ...painel, social: calcularSocial(participantes, copos, mensagens, reacoes) }, {
-    headers: cacheCurto(3),
+    headers: cacheCurto(5),
   });
 }
 
