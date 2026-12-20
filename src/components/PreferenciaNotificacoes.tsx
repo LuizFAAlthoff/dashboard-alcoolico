@@ -32,7 +32,7 @@ async function desligarNotificacoes(token: string, registro: ServiceWorkerRegist
 type Preferencia =
   | { estado: "carregando" }
   | { estado: "indisponivel"; descricao: string }
-  | { estado: "pronto"; registro: ServiceWorkerRegistration; chave: string; ativa: boolean };
+  | { estado: "pronto"; registro: ServiceWorkerRegistration | null; chave: string; ativa: boolean };
 
 export function PreferenciaNotificacoes({ token }: { token: string }) {
   const [preferencia, setPreferencia] = useState<Preferencia>({ estado: "carregando" });
@@ -54,9 +54,8 @@ export function PreferenciaNotificacoes({ token }: { token: string }) {
       const resposta = await fetch(rota, { headers: { "x-token": token }, signal: controle.signal });
       const { chave } = await lerResposta<{ chave: string | null }>(resposta);
       if (!chave) return atualizar({ estado: "indisponivel", descricao: "Os avisos ainda não estão configurados para este evento." });
-      await navigator.serviceWorker.register(worker);
-      const registro = await navigator.serviceWorker.ready;
-      const inscricao = await registro.pushManager.getSubscription();
+      const registro = await navigator.serviceWorker.getRegistration(worker) ?? null;
+      const inscricao = registro?.active ? await registro.pushManager.getSubscription() : null;
       const ativa = inscricao ? (await chamar(token, "POST", { acao: "verificar", endpoint: inscricao.endpoint })).ativa : false;
       atualizar({ estado: "pronto", registro, chave, ativa });
     }
@@ -71,19 +70,32 @@ export function PreferenciaNotificacoes({ token }: { token: string }) {
     setOcupado(true);
     setErro("");
     try {
-      if (preferencia.ativa) {
-        await desligarNotificacoes(token, preferencia.registro);
+      let registro = preferencia.registro;
+      if (preferencia.ativa && registro) {
+        await desligarNotificacoes(token, registro);
       } else {
-        // A chamada fica no clique para que o navegador possa solicitar permissão.
+        // Solicita a permissão no clique, antes de aguardar o início do service worker.
+        if (typeof Notification !== "undefined" && Notification.permission === "default") {
+          const permissao = await Notification.requestPermission();
+          if (permissao === "default") {
+            setErro("Autorize as notificações para receber os avisos da festa.");
+            return;
+          }
+          if (permissao !== "granted") throw new Error("Permissão negada.");
+        }
+        if (!registro?.active) {
+          await navigator.serviceWorker.register(worker);
+          registro = await navigator.serviceWorker.ready;
+        }
         const base64 = preferencia.chave.replaceAll("-", "+").replaceAll("_", "/");
         const chave = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
-        const inscricao = await preferencia.registro.pushManager.subscribe({
+        const inscricao = await registro.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: chave,
         });
         await chamar(token, "POST", inscricao.toJSON());
       }
-      setPreferencia({ ...preferencia, ativa: !preferencia.ativa });
+      setPreferencia({ ...preferencia, registro, ativa: !preferencia.ativa });
     } catch {
       setErro(typeof Notification !== "undefined" && Notification.permission === "denied"
         ? "O navegador bloqueou as notificações. Libere a permissão nas configurações do site."

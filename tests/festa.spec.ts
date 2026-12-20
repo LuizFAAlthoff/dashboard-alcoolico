@@ -1270,6 +1270,7 @@ test("participante pode ativar e desativar avisos neste navegador", async ({ pag
       unsubscribe: async () => { inscrito = false; return true; },
     };
     Object.defineProperty(window, "PushManager", { configurable: true, value: class {} });
+    Object.defineProperty(Notification, "requestPermission", { configurable: true, value: async () => "granted" });
     Object.defineProperty(ServiceWorkerRegistration.prototype, "pushManager", {
       configurable: true,
       get: () => ({
@@ -1281,6 +1282,8 @@ test("participante pode ativar e desativar avisos neste navegador", async ({ pag
   await page.goto("/perfil");
   const ativar = page.getByRole("button", { name: "Ativar notificações", exact: true });
   const desativar = page.getByRole("button", { name: "Desativar notificações", exact: true });
+  await expect(ativar).toBeVisible();
+  expect(await page.evaluate(async () => Boolean(await navigator.serviceWorker.getRegistration()))).toBe(false);
   await ativar.click();
   await expect(desativar).toBeVisible();
   const estado = (id: string) => page.request.post("/api/notificacoes", {
