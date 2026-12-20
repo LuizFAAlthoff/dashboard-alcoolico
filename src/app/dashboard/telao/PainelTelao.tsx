@@ -42,7 +42,7 @@ export type ItemAoVivo = {
 
 export function PainelTelao({ dados, aoVivo = [] }: { dados: Dashboard; aoVivo?: ItemAoVivo[] }) {
   return (
-    <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-[0.9em]">
+    <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-[0.9em]">
       <section aria-label="Resumo de consumo" className="grid min-w-0 grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.55fr)] gap-[0.9em]">
         <Indicador ordem={0} titulo="Copos registrados" valor={dados.kpis.copos} icone={<IconeCopos className="size-full" />} realce />
         <Indicador ordem={1} titulo="Litros consumidos" valor={dados.kpis.litros} casas={1} unidade="L" icone={<IconeLitros className="size-full" />} />
@@ -54,7 +54,7 @@ export function PainelTelao({ dados, aoVivo = [] }: { dados: Dashboard; aoVivo?:
       </section>
 
       <div className="grid min-h-0 grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[0.9em]">
-        <div className="grid min-h-0 grid-rows-[minmax(0,1.3fr)_minmax(0,1fr)] gap-[0.9em]">
+        <div className="grid min-h-0 grid-rows-[minmax(0,1.05fr)_minmax(0,1fr)] gap-[0.9em]">
           <Grafico dados={dados} />
           <div className="grid min-h-0 grid-cols-2 gap-[0.9em]">
             <Times dados={dados.areas} />
@@ -63,6 +63,7 @@ export function PainelTelao({ dados, aoVivo = [] }: { dados: Dashboard; aoVivo?:
         </div>
         <Ranking dados={dados.ranking} medalhas={dados.social?.medalhas} aoVivo={aoVivo} />
       </div>
+      <Letreiro itens={aoVivo} />
     </div>
   );
 }
@@ -155,7 +156,7 @@ function Grafico({ dados }: { dados: Dashboard }) {
       </div>
       <div className="relative mt-[0.5em] min-h-0 flex-1 [--altura-grafico:100%] [&_.recharts-text]:[font-size:min(1.45dvh,0.82vw)]">
         {dados.serie.length ? (
-          <div className="absolute inset-0"><GraficoConsumo serie={dados.serie} /></div>
+          <div className="absolute inset-0"><GraficoConsumo serie={dados.serie} semDica /></div>
         ) : (
           <p className="grid h-full place-items-center text-[1.2em] text-muted-foreground">O gráfico começa no primeiro brinde.</p>
         )}
@@ -314,6 +315,8 @@ function Ranking({ dados, medalhas, aoVivo }: { dados: Dashboard["ranking"]; med
                   <div className={cn("mt-[0.3em] flex w-full items-start justify-center rounded-t-[0.6em] bg-gradient-to-b pt-[0.2em] font-display font-bold", cor.base, cor.texto, ALTURA_DEGRAU[indice])}>
                     <span className="text-[1.5em] leading-none tabular-nums">{num(pessoa.copos)}</span>
                     <span className="ml-[0.25em] pt-[0.35em] text-[0.8em] font-semibold">{pessoa.copos === 1 ? "copo" : "copos"}</span>
+                    {/* litros explicam o desempate de quem tem os mesmos copos */}
+                    <span className="ml-[0.35em] pt-[0.35em] text-[0.8em] font-medium opacity-75 tabular-nums">· {num(pessoa.litros, 1)} L</span>
                   </div>
                 </div>
               );
@@ -377,6 +380,39 @@ function AoVivo({ itens }: { itens: ItemAoVivo[] }) {
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+/** Faixa no rodapé, como letreiro de jornal: sempre visível, com qualquer número de pessoas no ranking. */
+function Letreiro({ itens }: { itens: ItemAoVivo[] }) {
+  const textos = itens.length ? itens : null;
+  const conteudo = (copia: boolean) => (
+    <ul aria-hidden={copia || undefined} className="flex shrink-0 items-center">
+      {textos ? textos.map((item) => (
+        <li key={item.id} className="flex shrink-0 items-center gap-[0.5em] pr-[2.2em] whitespace-nowrap">
+          <span aria-hidden="true">{item.icone}</span>
+          <span className={cn(item.destaque && "font-bold text-cerveja")}>{item.texto}</span>
+          <time dateTime={item.criadoEm} className="text-[0.85em] text-white/60 tabular-nums">{hora(item.criadoEm)}</time>
+        </li>
+      )) : (
+        <li className="pr-[4em] whitespace-nowrap">Registre seu copo e poste fotos no feed: tudo aparece aqui na TV! 🍻</li>
+      )}
+    </ul>
+  );
+  return (
+    <section aria-label="Ao vivo na festa (letreiro)" className="flex h-[2.6em] min-w-0 items-center overflow-hidden rounded-full bg-tinta text-[1.15em] text-white">
+      <p className="z-10 flex h-full shrink-0 items-center gap-[0.45em] rounded-full bg-error px-[1em] font-display font-bold tracking-wide">
+        <span aria-hidden="true" className="size-[0.5em] rounded-full bg-white motion-safe:animate-pulse" />
+        AO VIVO
+      </p>
+      <div className="min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_right,transparent,#000_3%,#000_97%,transparent)]">
+        {/* duas cópias lado a lado: o deslocamento de -50% emenda sem salto */}
+        <div className="telao-letreiro flex w-max pl-[1.5em]" style={{ "--duracao": `${Math.max(40, (textos?.length ?? 2) * 7)}s` } as React.CSSProperties}>
+          {conteudo(false)}
+          {conteudo(true)}
+        </div>
+      </div>
     </section>
   );
 }

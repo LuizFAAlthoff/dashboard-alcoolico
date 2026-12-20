@@ -7,6 +7,7 @@ import { chaveArea } from "./stats";
 export const EQUIPES = [
   "3 Lírios",
   "Analistas de Dados",
+  "Design",
   "Economia",
   "Engenharia de Dados",
   "Financeiro",

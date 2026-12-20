@@ -276,7 +276,7 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
       document.documentElement.scrollHeight - innerHeight,
     ])).toEqual([0, 0]);
     if (height >= 1080) {
-      expect((await grafico.locator(".recharts-wrapper").boundingBox())!.height).toBeGreaterThan(height * 0.25);
+      expect((await grafico.locator(".recharts-wrapper").boundingBox())!.height).toBeGreaterThan(height * 0.2);
       expect((await page.getByRole("main").boundingBox())!.width).toBe(width);
     }
   }
