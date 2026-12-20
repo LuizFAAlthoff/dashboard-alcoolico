@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils";
 const GraficoConsumo = dynamic(() => import("./GraficoConsumo"), { ssr: false, loading: EspacoGrafico });
 
 function EspacoGrafico() {
-  return <Skeleton aria-hidden="true" className="h-[220px] w-full motion-reduce:animate-none xl:h-[245px] 2xl:h-[280px]" />;
+  return <Skeleton aria-hidden="true" className="h-(--altura-grafico) w-full motion-reduce:animate-none" />;
 }
 
 const ATUALIZAR_MS = 5000;
@@ -213,7 +213,7 @@ export default function Painel() {
     <main
       className={cn(
         "mx-auto w-full max-w-[1680px] space-y-3.5 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:space-y-4 lg:pt-5 lg:pb-6 xl:px-7",
-        modoTelao && "pb-6",
+        modoTelao && "max-w-[1920px] lg:space-y-3 lg:py-3",
       )}
     >
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
@@ -231,7 +231,7 @@ export default function Painel() {
               <Dialog>
                 <DialogTrigger aria-label="Ampliar QR Code do convite" className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/api/evento/qr" width={80} height={80} alt="QR Code do convite da festa" className="rounded-md bg-white" />
+                  <img src="/api/evento/qr" width={80} height={80} alt="QR Code do convite da festa" className="size-16 rounded-md bg-white min-[1440px]:size-[72px]" />
                 </DialogTrigger>
                 <DialogContent closeLabel="Fechar QR Code" className="sm:max-w-md">
                   <DialogTitle>Escaneie para entrar na festa</DialogTitle>
@@ -300,14 +300,14 @@ export default function Painel() {
           <AlertDescription>Abra o link enviado pela organização para ver o painel.</AlertDescription>
         </Alert>
       ) : dados ? (
-        <div className="grid min-w-0 gap-3 xl:grid-cols-7 xl:gap-3.5">
+        <div className="grid min-w-0 gap-3 lg:grid-cols-7">
           {/* KPIs principais: no topo em todas as larguras */}
           <section
             aria-label="Resumo de consumo"
-            className="order-1 grid min-w-0 grid-cols-2 gap-3 xl:col-span-2"
+            className="order-1 grid min-w-0 grid-cols-2 gap-3 lg:col-span-2"
           >
-            <MetricaDestaque titulo="Copos registrados" valor={num(dados.kpis.copos)} icone={<IconeCopos />} />
-            <MetricaDestaque titulo="Litros consumidos" valor={num(dados.kpis.litros, 1)} unidade="L" icone={<IconeLitros />} />
+            <Metrica titulo="Copos registrados" valor={num(dados.kpis.copos)} icone={<IconeCopos />} destaque />
+            <Metrica titulo="Litros consumidos" valor={num(dados.kpis.litros, 1)} unidade="L" icone={<IconeLitros />} destaque />
           </section>
 
           <BarrilMobile dados={dados} critico={estoqueCritico} />
@@ -316,7 +316,7 @@ export default function Painel() {
           {/* No desktop, a previsão ocupa duas colunas na faixa de indicadores. */}
           <section
             aria-label="Ritmo, participantes e estoque"
-            className="order-2 hidden min-w-0 grid-cols-5 gap-3 lg:grid xl:col-span-5"
+            className="order-2 hidden min-w-0 grid-cols-5 gap-3 lg:col-span-5 lg:grid"
           >
             <Metrica
               titulo="Ritmo atual"
@@ -346,15 +346,15 @@ export default function Painel() {
             />
           </section>
 
-          <div className="order-4 grid min-w-0 gap-3 lg:order-3 xl:col-span-7 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:gap-4">
-            <div className="grid min-w-0 content-start gap-3 xl:gap-4">
+          <div className="order-4 grid min-w-0 items-start gap-3 lg:order-3 lg:col-span-7 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+            <div className="grid min-w-0 content-start gap-3">
               <Grafico dados={dados} prioritario={modoTelao} />
 
-              <div className="hidden gap-4 lg:grid lg:grid-cols-2">
+              <div className="hidden items-start gap-3 lg:grid lg:grid-cols-2">
                 <Card
                   role="region"
                   aria-labelledby="consumo-por-time"
-                  className="min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(4)]"
+                  className={cn("min-w-0 gap-2 border border-border ring-0", modoTelao && "[--card-spacing:--spacing(3)]")}
                 >
                   <CardHeader>
                     <h2 id="consumo-por-time" className="text-base font-semibold tracking-tight">
@@ -362,7 +362,7 @@ export default function Painel() {
                     </h2>
                   </CardHeader>
                   <CardContent>
-                    <RankingAreas dados={dados.areas} />
+                    <RankingAreas dados={dados.areas} compacto={modoTelao} />
                   </CardContent>
                 </Card>
 
@@ -373,7 +373,7 @@ export default function Painel() {
             <Card
               role="region"
               aria-labelledby="ranking-individual"
-              className="hidden min-w-0 flex-col gap-2 border border-border ring-0 [--card-spacing:--spacing(4)] lg:flex"
+              className={cn("hidden min-w-0 flex-col gap-2 border border-border ring-0 lg:flex", modoTelao && "[--card-spacing:--spacing(3)]")}
             >
               <CardHeader>
                 <h2 id="ranking-individual" className="text-base font-semibold tracking-tight">
@@ -385,6 +385,7 @@ export default function Painel() {
                   dados={dados.ranking}
                   limite={LIMITE_RANKING_DESKTOP}
                   meuId={meuId}
+                  compacto={modoTelao}
                 />
               </CardContent>
             </Card>
@@ -437,7 +438,8 @@ export default function Painel() {
   );
 }
 
-const classeCardMetrica = "relative isolate min-h-24 min-w-0 justify-between gap-1 overflow-hidden border border-border bg-card ring-0 [--card-spacing:--spacing(3)] sm:min-h-28 sm:[--card-spacing:--spacing(3.5)] xl:min-h-32";
+const classeCardMetrica = "min-w-0 gap-1.5 border border-border bg-card ring-0 [--card-spacing:--spacing(3.5)] lg:min-h-28 lg:[--card-spacing:--spacing(3)]";
+const classeTituloMetrica = "text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm lg:min-h-8";
 
 function BarrilMobile({ dados, critico }: { dados: Dashboard; critico: boolean }) {
   const { kpis } = dados;
@@ -473,15 +475,15 @@ function ConteudoEstoque({
   const previsao = calcularPrevisaoEstoque(kpis, agora);
   return (
     <div className="min-w-0 flex-1 space-y-1.5">
-      <h2 id={id} className={cn("text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm", critico && "font-semibold text-error")}>
+      <h2 id={id} className={cn(classeTituloMetrica, critico && "font-semibold text-error")}>
         {esgotado ? "Estoque esgotado" : critico ? "Estoque baixo" : "Estoque de chopp"}
       </h2>
-      <div className="flex items-center justify-between gap-3">
-        <p className="flex items-baseline gap-x-1.5 whitespace-nowrap tabular-nums">
-          <strong className={cn("font-display text-[clamp(1.6rem,8.5vw,2.75rem)] leading-none font-bold tracking-tight xl:text-[2.5rem]", esgotado && "text-error")}>
+      <div className="flex items-center justify-between gap-3 lg:items-start">
+        <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 tabular-nums">
+          <strong className={cn("font-display text-[clamp(1.6rem,8.5vw,2.75rem)] leading-none font-bold tracking-tight lg:text-[clamp(1.75rem,2.5vw,2.5rem)]", esgotado && "text-error")}>
             {num(kpis.estoqueRestanteL, 1)}
           </strong>
-          <span className="text-xs font-semibold text-muted-foreground sm:text-base">de {num(kpis.estoqueLitros)} L</span>
+          <span className="text-xs font-semibold whitespace-nowrap text-muted-foreground sm:text-base">de {num(kpis.estoqueLitros)} L</span>
         </p>
         {lateral}
       </div>
@@ -599,37 +601,7 @@ function IndicadoresMobile({ kpis }: { kpis: Dashboard["kpis"] }) {
   );
 }
 
-function IlustracaoMetrica({ icone, compacta = false }: { icone: ReactNode; compacta?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "pointer-events-none select-none",
-        compacta ? "mb-1 block [&_svg]:size-6" : "absolute right-3 bottom-3 [&_svg]:size-10 sm:right-3.5 sm:bottom-3.5 sm:[&_svg]:size-11",
-      )}
-    >
-      {icone}
-    </span>
-  );
-}
-
-/** Big number com o ícone colado ao número (sem área vazia em volta). */
-function MetricaDestaque({ titulo, valor, unidade, icone }: { titulo: string; valor: string; unidade?: string; icone: ReactNode }) {
-  return (
-    <Card className="min-w-0 gap-1.5 border border-border bg-card ring-0 [--card-spacing:--spacing(3.5)]">
-      <CardHeader>
-        <p className="text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm">{titulo}</p>
-      </CardHeader>
-      <CardContent className="flex items-center justify-between gap-2">
-        <p className="flex min-w-0 items-baseline gap-1 font-display text-[clamp(1.6rem,8.5vw,2.75rem)] leading-none font-bold tracking-tight whitespace-nowrap tabular-nums xl:text-[2.5rem]">
-          <span>{valor}</span>
-          {unidade && <span className="text-xs font-semibold text-muted-foreground sm:text-base">{unidade}</span>}
-        </p>
-        <span aria-hidden="true" className="shrink-0 [&_svg]:size-[clamp(2.25rem,11vw,3rem)]">{icone}</span>
-      </CardContent>
-    </Card>
-  );
-}
+const classeIconeMetrica = "shrink-0 [&_svg]:size-[clamp(2.25rem,11vw,3rem)] lg:[&_svg]:size-[clamp(1.75rem,2.6vw,3rem)]";
 
 function Metrica({
   titulo,
@@ -637,25 +609,32 @@ function Metrica({
   unidade,
   detalhe,
   icone,
+  destaque,
 }: {
   titulo: string;
   valor: string;
   unidade?: string;
   detalhe?: string;
   icone: ReactNode;
+  destaque?: boolean;
 }) {
   return (
     <Card className={classeCardMetrica}>
-      <IlustracaoMetrica icone={icone} />
       <CardHeader>
-        <p className="text-[0.8125rem] leading-4 text-muted-foreground sm:text-sm">{titulo}</p>
+        <p className={classeTituloMetrica}>{titulo}</p>
       </CardHeader>
-      <CardContent className="space-y-0.5">
-        <div className="flex flex-wrap items-baseline gap-x-1.5 pr-12 font-display text-2xl/8 font-bold tracking-tight tabular-nums sm:text-3xl/9">
-          <span className="wrap-anywhere">{valor}</span>
-          {unidade && <span className="text-xs font-medium text-muted-foreground sm:text-sm">{unidade}</span>}
+      <CardContent className="flex items-center justify-between gap-1.5 lg:items-start">
+        <div className="min-w-0">
+          <p className={cn(
+            "flex flex-wrap items-baseline gap-x-1 font-display font-bold tracking-tight tabular-nums",
+            destaque ? "text-[clamp(1.6rem,8.5vw,2.75rem)] leading-none lg:text-[clamp(1.75rem,2.5vw,2.5rem)]" : "text-[clamp(1.5rem,2.15vw,2rem)] leading-none",
+          )}>
+            <span className="wrap-anywhere">{valor}</span>
+            {unidade && <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">{unidade}</span>}
+          </p>
+          {detalhe && <p className="mt-1 text-xs leading-4 text-muted-foreground tabular-nums">{detalhe}</p>}
         </div>
-        {detalhe && <p className="text-xs text-muted-foreground tabular-nums">{detalhe}</p>}
+        <span aria-hidden="true" className={classeIconeMetrica}>{icone}</span>
       </CardContent>
     </Card>
   );
@@ -674,9 +653,9 @@ function CardEstoque({
 }) {
   return (
     <Card role="region" aria-labelledby="estoque" className={cn(classeCardMetrica, "lg:col-span-2")}>
-      <IlustracaoMetrica icone={critico ? <IconeUltimaRodada /> : <IconeEstoque />} />
-      <CardContent className="pr-14">
-        <ConteudoEstoque id="estoque" kpis={kpis} agora={agora} critico={critico} reserva={reserva} />
+      <CardContent>
+        <ConteudoEstoque id="estoque" kpis={kpis} agora={agora} critico={critico} reserva={reserva}
+          lateral={<span aria-hidden="true" className={classeIconeMetrica}>{critico ? <IconeUltimaRodada /> : <IconeEstoque />}</span>} />
       </CardContent>
     </Card>
   );
@@ -708,7 +687,12 @@ function Grafico({ dados, prioritario }: { dados: Dashboard; prioritario: boolea
       ref={regiao}
       role="region"
       aria-labelledby="consumo"
-      className="min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(3.5)] sm:[--card-spacing:--spacing(4)]"
+      className={cn(
+        "min-w-0 gap-2 border border-border ring-0",
+        prioritario
+          ? "[--altura-grafico:clamp(140px,calc(100dvh_-_617px),320px)] [--card-spacing:--spacing(3)]"
+          : "[--altura-grafico:220px] [--card-spacing:--spacing(3.5)] sm:[--card-spacing:--spacing(4)] xl:[--altura-grafico:245px] 2xl:[--altura-grafico:280px]",
+      )}
     >
       <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2">
         <h2 id="consumo" className="text-base font-semibold tracking-tight sm:text-lg">
@@ -734,11 +718,13 @@ function RankingPessoas({
   inicio = 0,
   limite = LIMITE_RANKING_MOBILE,
   meuId,
+  compacto = false,
 }: {
   dados: Dashboard["ranking"];
   inicio?: number;
   limite?: number;
   meuId?: string | null;
+  compacto?: boolean;
 }) {
   const [expandido, setExpandido] = useState(false);
   const pessoas = dados.filter((pessoa) => pessoa.copos > 0).slice(inicio);
@@ -746,7 +732,7 @@ function RankingPessoas({
 
   return (
     <>
-      <ol start={inicio + 1} className="space-y-1.5">
+      <ol start={inicio + 1} className={compacto ? "space-y-0.5" : "space-y-1.5"}>
         {(expandido ? pessoas : pessoas.slice(0, limite)).map((pessoa, indice) => {
           const posicao = indice + inicio;
           const souEu = Boolean(meuId && meuId === pessoa.id);
@@ -771,7 +757,8 @@ function RankingPessoas({
             <li
               key={pessoa.id}
               className={cn(
-                "grid min-h-12 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 sm:gap-2.5",
+                "grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 sm:gap-2.5",
+                compacto ? "min-h-10 py-1" : "min-h-12 py-1.5",
                 souEu && "border border-cerveja/63 bg-cerveja/[0.112]",
                 !souEu && "border border-transparent border-b-border/60 rounded-none",
               )}
@@ -812,16 +799,17 @@ function RankingPessoas({
   );
 }
 
-function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
+function RankingAreas({ dados, compacto = false }: { dados: Dashboard["areas"]; compacto?: boolean }) {
   const [expandido, setExpandido] = useState(false);
   const areas = dados.filter((area) => area.copos > 0);
+  const limite = compacto ? 4 : LIMITE_RANKING_MOBILE;
   if (!areas.length) return <Vazio>Nenhum time registrou copos ainda.</Vazio>;
 
   return (
     <>
-      <ol className="space-y-2.5">
-        {(expandido ? areas : areas.slice(0, LIMITE_RANKING_MOBILE)).map((area) => (
-          <li key={area.area} className="flex min-h-10 items-center gap-3">
+      <ol className={compacto ? "space-y-1" : "space-y-2.5"}>
+        {(expandido ? areas : areas.slice(0, limite)).map((area) => (
+          <li key={area.area} className={cn("flex items-center gap-3", compacto ? "min-h-9" : "min-h-10")}>
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="wrap-anywhere text-sm font-medium">{area.area}</p>
@@ -842,7 +830,7 @@ function RankingAreas({ dados }: { dados: Dashboard["areas"] }) {
           </li>
         ))}
       </ol>
-      {areas.length > LIMITE_RANKING_MOBILE && (
+      {areas.length > limite && (
         <Button
           variant="ghost"
           size="touch"

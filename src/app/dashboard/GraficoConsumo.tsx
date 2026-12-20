@@ -83,7 +83,7 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
   return (
     <ChartContainer
       config={configuracaoGrafico}
-      className="aspect-auto h-[220px] w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring xl:h-[245px] 2xl:h-[280px] [&_.recharts-area-curve]:drop-shadow-[0_1px_2px_rgba(185,82,11,0.35)]"
+      className="aspect-auto h-(--altura-grafico) w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring [&_.recharts-area-curve]:drop-shadow-[0_1px_2px_rgba(185,82,11,0.35)]"
     >
       <AreaChart accessibilityLayer data={pontos} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
