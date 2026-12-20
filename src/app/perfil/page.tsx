@@ -133,6 +133,8 @@ export default function PerfilPage() {
         body: JSON.stringify({ acao: "entrarPerfil" }),
       });
       await lerResposta<{ ok: boolean }>(resposta);
+      // Carrega o painel com uma nova navegação depois que a sessão administrativa é gravada.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/admin");
     } catch (falha) {
       setErro(falha instanceof TypeError ? "Confira sua conexão e tente abrir a administração novamente." : (falha as Error).message);
