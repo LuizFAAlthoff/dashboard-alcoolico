@@ -14,6 +14,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { AspectRatio } from "@/components/ui/aspect-ratio";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { miniaturaFoto } from "@/lib/miniaturas";
+import { useRascunhoFoto } from "@/lib/rascunho-foto";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -40,7 +41,6 @@ export default function FeedPage() {
   const [semConvite, setSemConvite] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [texto, setTexto] = useState("");
-  const [fotoFeed, setFotoFeed] = useState<{ blob: Blob; url: string; envio: string } | null>(null);
   const [preparandoFoto, setPreparandoFoto] = useState(false);
   const entradaFoto = useRef<HTMLInputElement>(null);
   const [enviandoMsg, setEnviandoMsg] = useState(false);
@@ -52,9 +52,9 @@ export default function FeedPage() {
   const dadosRef = useRef<FeedDados | null>(null);
   const token = useToken();
 
-  useEffect(() => {
-    if (fotoFeed) return () => URL.revokeObjectURL(fotoFeed.url);
-  }, [fotoFeed]);
+  const restaurarRascunho = useCallback(({ texto }: { texto: string }) => setTexto(texto), []);
+  const rascunho = useRascunhoFoto("feed", token, restaurarRascunho);
+  const fotoFeed = rascunho.foto;
 
   async function escolherFoto(evento: ChangeEvent<HTMLInputElement>) {
     const arquivo = evento.target.files?.[0];
@@ -63,8 +63,8 @@ export default function FeedPage() {
     setPreparandoFoto(true);
     setErroAcao("");
     try {
-      const { blob } = await comprimirFoto(arquivo);
-      setFotoFeed({ blob, url: URL.createObjectURL(blob), envio: idEnvio() });
+      const comprimida = await comprimirFoto(arquivo);
+      await rascunho.guardar({ ...comprimida, envio: idEnvio(), tipo: "foto", texto });
     } catch {
       setErroAcao("Não foi possível abrir a foto. Escolha outra imagem.");
     } finally {
@@ -151,7 +151,7 @@ export default function FeedPage() {
   async function enviarMensagem(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const tokenAtual = lerToken();
-    if (!tokenAtual || envioRef.current || preparandoFoto) return;
+    if (!tokenAtual || envioRef.current || preparandoFoto || rascunho.guardando) return;
     const limpa = texto.trim();
     if (!limpa && !fotoFeed) return;
 
@@ -169,7 +169,7 @@ export default function FeedPage() {
       });
       await lerResposta(resposta);
       setTexto("");
-      setFotoFeed(null);
+      await rascunho.limpar(true);
       const atualizado = await carregar();
       setDados(atualizado);
     } catch (erro) {
@@ -346,13 +346,13 @@ export default function FeedPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={fotoFeed.url} alt="Prévia da foto para o feed" className="max-h-44 rounded-lg object-contain" />
                   <Button type="button" variant="secondary" size="touch" className="absolute right-1 top-1"
-                    aria-label="Remover foto" disabled={enviandoMsg || preparandoFoto} onClick={() => setFotoFeed(null)}>
+                    aria-label="Remover foto" disabled={enviandoMsg || preparandoFoto} onClick={() => void rascunho.limpar()}>
                     <X aria-hidden="true" />
                   </Button>
                 </div>
               )}
               <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="icon" disabled={enviandoMsg || preparandoFoto}
+                <Button type="button" variant="outline" size="icon" disabled={enviandoMsg || preparandoFoto || rascunho.guardando}
                   aria-label={fotoFeed ? "Trocar foto" : "Adicionar foto"} title={fotoFeed ? "Trocar foto" : "Adicionar foto"}
                   className="size-11 shrink-0 rounded-full text-primary"
                   onClick={() => entradaFoto.current?.click()}>
@@ -362,17 +362,20 @@ export default function FeedPage() {
                   id="mensagem-feed"
                   aria-label="Mande um recado para a festa"
                   value={texto}
-                  onChange={(e) => setTexto(e.target.value)}
+                  onChange={(e) => {
+                    setTexto(e.target.value);
+                    void rascunho.atualizar("foto", e.target.value);
+                  }}
                   maxLength={240}
                   placeholder={fotoFeed ? "Legenda opcional…" : "Mande um recado…"}
                   className="h-11 min-w-0 flex-1 bg-background px-3 text-base md:text-base"
-                  disabled={enviandoMsg}
+                  disabled={enviandoMsg || preparandoFoto || rascunho.guardando}
                 />
                 <Button
                   type="submit"
                   size="touch"
                   aria-label="Enviar"
-                  disabled={enviandoMsg || preparandoFoto || (!texto.trim() && !fotoFeed)}
+                  disabled={enviandoMsg || preparandoFoto || rascunho.guardando || (!texto.trim() && !fotoFeed)}
                   className="shrink-0"
                 >
                   {enviandoMsg ? <Spinner aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
@@ -380,6 +383,7 @@ export default function FeedPage() {
                 </Button>
               </div>
               {preparandoFoto && <p role="status" className="text-xs text-muted-foreground">Preparando foto…</p>}
+              {fotoFeed && !rascunho.falha && !preparandoFoto && <p className="text-xs text-muted-foreground">Rascunho salvo neste aparelho.</p>}
               {texto.length > 180 && (
                 <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {texto.length}/240
@@ -403,6 +407,10 @@ export default function FeedPage() {
         )
       )}
 
+      {dados?.encerradaEm && fotoFeed && (
+        <Button type="button" variant="outline" onClick={() => void rascunho.limpar()}>Descartar foto do rascunho</Button>
+      )}
+      {rascunho.falha && <p role="alert" className="text-sm text-destructive">{rascunho.falha}</p>}
       {erroAcao && (
         <Alert variant="destructive" className="p-3">
           <CircleAlert aria-hidden="true" />

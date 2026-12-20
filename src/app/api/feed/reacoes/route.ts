@@ -31,7 +31,10 @@ async function _POST(req: Request) {
   }
 
   const resultado = await db.alternarReacao(alvoTipo, alvoId, eu.id, emoji);
-  if (!resultado) return festaEncerrada();
+  if (!resultado) {
+    if ((await db.ajustes()).encerradaEm) return festaEncerrada();
+    return Response.json({ erro: "A publicação mudou. Atualize o feed e tente novamente." }, { status: 409 });
+  }
   const { ativo } = resultado;
   const reacoes = await db.reacoesDoAlvo(alvoTipo, alvoId);
   return Response.json({ ativo, ...resumirReacoes(reacoes, eu.id) });

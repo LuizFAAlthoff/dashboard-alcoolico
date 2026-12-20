@@ -15,9 +15,10 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { comprimirFoto, esquecerToken, hora, idEnvio, lerResposta, lerToken, num, publicarMomento } from "@/lib/cliente";
+import { comprimirFoto, esquecerToken, hora, idEnvio, lerResposta, lerToken, num, publicarMomento, useToken } from "@/lib/cliente";
 import { COOLDOWN_SEGUNDOS } from "@/lib/config";
-import { TIPOS_PUBLICACAO, type Copo as RegistroCopo, type TipoPublicacao } from "@/lib/types";
+import { useRascunhoFoto } from "@/lib/rascunho-foto";
+import { TIPOS_REGISTRO, type Copo as RegistroCopo, type TipoRegistro } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Eu = {
@@ -31,7 +32,6 @@ type Eu = {
 
 type Registro = { copo: RegistroCopo; total: number; posicao: number | null };
 const ICONES_REGISTRO = { chopp: IconeRegistroChopp, agua: IconeRegistroAgua, drink: IconeRegistroDrink, foto: IconeRegistroFoto } as const;
-const TIPOS_REGISTRO = { chopp: "Chopp", agua: TIPOS_PUBLICACAO.agua, drink: TIPOS_PUBLICACAO.drink, foto: TIPOS_PUBLICACAO.foto };
 
 const LEGENDAS_RAPIDAS = [
   "Trincando!",
@@ -47,6 +47,7 @@ function prazoRegistro(ultimoCopo: string | null) {
 
 export default function Copo() {
   const router = useRouter();
+  const tokenLocal = useToken();
   const camera = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
   const tituloPrevia = useRef<HTMLHeadingElement>(null);
@@ -56,12 +57,17 @@ export default function Copo() {
   const focarAcao = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [eu, setEu] = useState<Eu | null>(null);
-  const [foto, setFoto] = useState<{ blob: Blob; url: string; largura: number; altura: number; envio: string } | null>(null);
   const [estado, setEstado] = useState<"pronto" | "processando" | "enviando">("pronto");
   const [faseBotao, setFaseBotao] = useState<EstadoBotaoChopp>("idle");
   const [badgeBumped, setBadgeBumped] = useState(false);
   const [legenda, setLegenda] = useState("");
-  const [tipoRegistro, setTipoRegistro] = useState<"chopp" | TipoPublicacao>("chopp");
+  const [tipoRegistro, setTipoRegistro] = useState<TipoRegistro>("chopp");
+  const restaurarRascunho = useCallback(({ tipo, texto }: { tipo: TipoRegistro; texto: string }) => {
+    setTipoRegistro(tipo);
+    setLegenda(texto);
+  }, []);
+  const rascunho = useRascunhoFoto("copo", tokenLocal, restaurarRascunho);
+  const { foto } = rascunho;
   const [publicado, setPublicado] = useState(false);
   const [volumeConfirmado, setVolumeConfirmado] = useState<number | null>(null);
   const [confirmado, setConfirmado] = useState(false);
@@ -133,11 +139,6 @@ export default function Copo() {
   }, [carregar]);
 
   useEffect(() => {
-    if (!foto) return;
-    return () => URL.revokeObjectURL(foto.url);
-  }, [foto]);
-
-  useEffect(() => {
     if (!prazo || prazo <= Date.now()) return;
     const atualizar = () => {
       const instante = Date.now();
@@ -160,7 +161,7 @@ export default function Copo() {
   }, [estado, foto]);
 
   const espera = Math.max(0, Math.ceil((prazo - agora) / 1000));
-  const ocupado = estado !== "pronto";
+  const ocupado = estado !== "pronto" || rascunho.guardando;
   const contabiliza = tipoRegistro === "chopp";
   const avisoEspera = contabiliza && espera > 0 && (
     <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
@@ -180,7 +181,7 @@ export default function Copo() {
     setEstado("processando");
     try {
       const comprimida = await comprimirFoto(arquivo);
-      setFoto({ ...comprimida, envio: idEnvio(), url: URL.createObjectURL(comprimida.blob) });
+      await rascunho.guardar({ ...comprimida, envio: idEnvio(), tipo: tipoRegistro, texto: legenda });
       setConfirmado(false);
       setPublicado(false);
       focarAcao.current = true;
@@ -196,7 +197,6 @@ export default function Copo() {
     setEu(dados);
     setAgora(Date.now());
     setPrazo(prazoRegistro(dados.ultimoCopo));
-    setFoto(null);
     setLegenda("");
     setVolumeConfirmado(volumeMl);
     setPublicado(false);
@@ -268,7 +268,7 @@ export default function Copo() {
       if (!contabiliza) {
         await lerResposta(resposta);
         envioSemFoto.current = null;
-        setFoto(null);
+        await rascunho.limpar(true);
         setLegenda("");
         setPublicado(true);
         setConfirmado(true);
@@ -276,6 +276,7 @@ export default function Copo() {
         return;
       }
       const { copo, total, posicao } = await lerResposta<Registro>(resposta);
+      await rascunho.limpar(true);
       confirmar(
         {
           ...eu,
@@ -296,6 +297,23 @@ export default function Copo() {
     }
   }
 
+  function mudarLegenda(texto: string) {
+    setLegenda(texto);
+    void rascunho.atualizar(tipoRegistro, texto);
+  }
+
+  async function descartarFoto() {
+    if (emAndamento.current) return;
+    emAndamento.current = true;
+    setEstado("processando");
+    try {
+      await rascunho.limpar();
+    } finally {
+      emAndamento.current = false;
+      setEstado("pronto");
+    }
+  }
+
   function campoLegenda(id: string) {
     return (
       <div className="space-y-2">
@@ -303,7 +321,7 @@ export default function Copo() {
         <Input
           id={id}
           value={legenda}
-          onChange={(e) => setLegenda(e.target.value)}
+          onChange={(e) => mudarLegenda(e.target.value)}
           maxLength={140}
           disabled={ocupado}
           placeholder="Ex.: Primeira gelada do dia!"
@@ -318,7 +336,7 @@ export default function Copo() {
                 type="button"
                 disabled={ocupado}
                 aria-pressed={selecionada}
-                onClick={() => setLegenda((atual) => (atual === sugestao ? "" : sugestao))}
+                onClick={() => mudarLegenda(legenda === sugestao ? "" : sugestao)}
                 className={cn(
                   "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   selecionada
@@ -411,6 +429,7 @@ export default function Copo() {
                     <input type="radio" name="tipo-registro" checked={tipoRegistro === tipo}
                       onChange={() => {
                         setTipoRegistro(tipo);
+                        void rascunho.atualizar(tipo, legenda);
                         setErro("");
                         envioSemFoto.current = null;
                       }} className="peer sr-only" />
@@ -452,11 +471,12 @@ export default function Copo() {
                     <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="max-w-full px-2 text-xs lg:text-sm" onClick={() => galeria.current?.click()}>
                       <ImagePlus aria-hidden="true" /> Anexar outra imagem
                     </Button>
-                    {!contabiliza && <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2 text-xs lg:text-sm" onClick={() => setFoto(null)}>
-                      Remover foto
-                    </Button>}
+                    <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2 text-xs lg:text-sm" onClick={() => void descartarFoto()}>
+                      Descartar foto
+                    </Button>
                   </div>
                 </div>
+                {!rascunho.falha && !ocupado && <p className="text-xs text-muted-foreground">Rascunho salvo neste aparelho.</p>}
                 <div className="lg:hidden">{editarLegenda()}</div>
                 <div className="hidden lg:block">{campoLegenda("legenda-desktop")}</div>
                 <div>
@@ -516,6 +536,10 @@ export default function Copo() {
           </>
         )}
 
+        {rascunho.falha && <p role="alert" className="text-sm text-destructive">{rascunho.falha}</p>}
+        {encerrada && foto && (
+          <Button type="button" variant="outline" disabled={ocupado} onClick={() => void descartarFoto()}>Descartar foto do rascunho</Button>
+        )}
         {erro && (
           <div className="space-y-2">
             <Alert variant="destructive" className="rounded-xl p-3">
