@@ -98,3 +98,20 @@ async function _POST(req: Request) {
 }
 
 export const POST = comAcessoEvento(_POST);
+
+/** DELETE /api/feed/mensagens?id=…: o autor apaga o próprio recado, comentário ou publicação. */
+async function _DELETE(req: Request) {
+  const token = req.headers.get("x-token") ?? "";
+  const eu = token ? await db.participantePorToken(token) : null;
+  if (!eu) return Response.json({ erro: "Entre na festa para excluir sua publicação." }, { status: 401 });
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  if (!id || id.length > 128) return Response.json({ erro: "Selecione a publicação." }, { status: 400 });
+  const mensagem = await db.mensagemPorId(id);
+  if (!mensagem) return Response.json({ erro: "Esta publicação não existe mais." }, { status: 404 });
+  if (mensagem.participanteId !== eu.id) return Response.json({ erro: "Você só pode excluir o que publicou." }, { status: 403 });
+  const apagada = await db.apagarMensagem(id);
+  if (apagada?.foto) await apagarFotos([apagada.foto]).catch((erro) => console.error("[feed] falha ao remover foto:", erro));
+  return Response.json({ ok: Boolean(apagada) });
+}
+
+export const DELETE = comAcessoEvento(_DELETE);

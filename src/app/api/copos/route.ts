@@ -121,4 +121,20 @@ async function _POST(req: Request) {
     Response.json({ erro: "O registro não foi concluído. Tente novamente." }, { status: 409 });
 }
 
+/** DELETE /api/copos?id=…: o autor apaga a selfie do copo. O registro continua no estoque e no ranking. */
+async function _DELETE(req: Request) {
+  const token = req.headers.get("x-token") ?? "";
+  const eu = token ? await db.participantePorToken(token) : null;
+  if (!eu) return Response.json({ erro: "Entre na festa para excluir sua foto." }, { status: 401 });
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  if (!id || id.length > 128) return Response.json({ erro: "Selecione a foto." }, { status: 400 });
+  const copo = await db.copoPorId(id);
+  if (!copo) return Response.json({ erro: "Este copo não existe mais." }, { status: 404 });
+  if (copo.participanteId !== eu.id) return Response.json({ erro: "Você só pode excluir as suas fotos." }, { status: 403 });
+  const chave = await db.removerFotoCopo(id, eu.id);
+  if (chave) await descartarFoto(chave);
+  return Response.json({ ok: true });
+}
+
 export const POST = comAcessoEvento(_POST);
+export const DELETE = comAcessoEvento(_DELETE);

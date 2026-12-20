@@ -62,6 +62,8 @@ interface Banco {
   existeAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<boolean>;
   apagarCopo(id: string): Promise<Copo | null>;
   apagarMensagem(id: string): Promise<MensagemFeed | null>;
+  /** O próprio participante remove a selfie de um copo; o copo continua contando. Devolve a chave apagada. */
+  removerFotoCopo(id: string, participanteId: string): Promise<string | null>;
   apagarParticipante(id: string): Promise<string[] | null>;
   limparDados(manterPerfis: boolean): Promise<string[]>; // devolve as chaves das fotos apagadas
   encerrarFesta(): Promise<{ encerradaEm: string; novo: boolean }>;
@@ -452,6 +454,16 @@ function bancoPostgres(url: string): Banco {
       ]);
       return removidas[0] ? toM(removidas[0] as LinhaM) : null;
     },
+    async removerFotoCopo(id, participanteId) {
+      await migrar();
+      const [, removidas] = await sql.transaction([
+        sql`UPDATE participantes SET foto_perfil_copo_id = NULL WHERE id = ${participanteId} AND foto_perfil_copo_id = ${id}`,
+        sql`UPDATE copos c SET foto = NULL, foto_oculta = FALSE
+          FROM (SELECT id, foto FROM copos WHERE id = ${id} AND participante_id = ${participanteId} AND foto IS NOT NULL FOR UPDATE) antigo
+          WHERE c.id = antigo.id RETURNING antigo.foto`,
+      ]);
+      return (removidas as { foto: string }[])[0]?.foto ?? null;
+    },
     async apagarParticipante(id) {
       await migrar();
       const [, , registros, publicacoes, perfis] = await sql.transaction([
@@ -783,6 +795,17 @@ function bancoLocal(): Banco {
         const [mensagem] = d.mensagens.splice(indice, 1);
         d.reacoes = d.reacoes.filter((r) => r.alvoTipo !== "mensagem" || r.alvoId !== id);
         return mensagem;
+      }),
+    removerFotoCopo: (id, participanteId) =>
+      alterar((d) => {
+        const copo = d.copos.find((c) => c.id === id && c.participanteId === participanteId && c.foto);
+        if (!copo?.foto) return null;
+        const chave = copo.foto;
+        copo.foto = null;
+        copo.fotoOculta = false;
+        const perfil = d.participantes.find((p) => p.id === participanteId);
+        if (perfil?.fotoPerfilCopoId === id) perfil.fotoPerfilCopoId = null;
+        return chave;
       }),
     apagarParticipante: (id) =>
       alterar((d) => {

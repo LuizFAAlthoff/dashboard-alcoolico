@@ -1433,3 +1433,46 @@ test("missão relâmpago aparece no app e a TV abre o modo telão", async ({ pag
   await cartao.getByRole("button", { name: "Encerrar missão" }).click();
   await expect(page.getByText("Missão encerrada.")).toBeVisible();
 });
+
+test("participante exclui a própria selfie, recado e comentário, sem mexer no que é dos outros", async ({ page, request, baseURL }) => {
+  await request.get(convite);
+  const cadastrar = async (nome: string) => (await (await request.post("/api/participantes", { data: { nome, area: "Economia" } })).json()).token as string;
+  const eu = await cadastrar("Gabi Exclui");
+  const outro = await cadastrar("Hugo Outro");
+  const foto = { name: "selfie.png", mimeType: "image/png", buffer: await readFile(selfie) };
+  const { copo } = await (await request.post("/api/copos", { headers: { "x-token": eu }, multipart: { foto } })).json();
+  const { mensagem: recado } = await (await request.post("/api/feed/mensagens", { headers: { "x-token": eu }, data: { texto: "Recado para apagar" } })).json();
+  const { mensagem: doOutro } = await (await request.post("/api/feed/mensagens", { headers: { "x-token": outro }, data: { texto: "Recado do Hugo", copoId: copo.id } })).json();
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  expect((await request.post("/api/feed/mensagens", { headers: { "x-token": eu }, data: { texto: "Meu comentário", copoId: copo.id } })).ok()).toBeTruthy();
+
+  expect((await request.delete(`/api/copos?id=${copo.id}`, { headers: { "x-token": outro } })).status()).toBe(403);
+  expect((await request.delete(`/api/feed/mensagens?id=${doOutro.id}`, { headers: { "x-token": eu } })).status()).toBe(403);
+  expect((await request.delete(`/api/feed/mensagens?id=${recado.id}`)).status()).toBe(401);
+
+  await page.context().addCookies([{ name: "chopp_bi_token", value: eu, url: baseURL! }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(convite);
+  await page.goto("/feed");
+  await expect(page.getByRole("button", { name: "Excluir meu recado" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Excluir meu comentário" })).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Excluir meu recado" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Excluir" }).click();
+  await expect(page.getByText("Recado para apagar")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Excluir meu comentário" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Excluir" }).click();
+  await expect(page.getByText("Meu comentário")).toHaveCount(0);
+  await expect(page.getByText("Recado do Hugo")).toBeVisible();
+
+  await page.getByRole("button", { name: "Excluir minha foto" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("O copo continua contando");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Excluir" }).click();
+  await expect(page.getByRole("button", { name: /Ampliar selfie de Gabi Exclui/ })).toHaveCount(0);
+  await expect(page.getByText("Registrou o 1º copo")).toBeVisible();
+
+  expect((await request.get(`/api/fotos/${copo.foto}`)).status()).toBe(404);
+  const perfil = await (await request.get("/api/eu", { headers: { "x-token": eu } })).json();
+  expect(perfil).toMatchObject({ copos: 1, fotos: [] });
+});

@@ -267,7 +267,7 @@ export type ItemFeed =
       minhasReacoes: TipoReacao[];
     };
 
-export type FeedDados = ReturnType<typeof calcularFeed> & { encerradaEm?: string; eventos?: EventoFeed[] };
+export type FeedDados = ReturnType<typeof calcularFeed> & { encerradaEm?: string; eventos?: EventoFeed[]; meuId?: string | null };
 
 export function calcularFeed(
   participantes: Participante[],

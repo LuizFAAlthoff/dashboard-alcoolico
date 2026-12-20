@@ -12,7 +12,7 @@ async function _GET(req: Request) {
   const feed = calcularFeed(dados.participantes, dados.copos, dados.mensagens, dados.reacoes, eu?.id ?? null);
   const eventos = eventosVisiveis(calcularEventosFeed(dados.participantes, dados.copos, ajustes), feed.itens);
   return Response.json(
-    { ...feed, eventos, encerradaEm: ajustes.encerradaEm },
+    { ...feed, eventos, meuId: eu?.id ?? null, encerradaEm: ajustes.encerradaEm },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
