@@ -124,7 +124,9 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
   try {
     await telao.context().addCookies(cookies);
     await telao.goto("/dashboard");
-    await expect(telao.getByText("Você (Ana Teste):")).toBeVisible();
+    const linhaAna = telao.getByRole("region", { name: "Ranking individual" }).getByRole("listitem").filter({ hasText: "Ana Teste" });
+    await expect(linhaAna.getByText("você", { exact: true })).toBeVisible();
+    await expect(telao.getByText(/Você \(Ana Teste\):/)).toHaveCount(0);
     await telao.getByRole("button", { name: "Modo telão" }).click();
     const qr = telao.getByRole("img", { name: "QR Code do convite da festa" });
     await expect(qr).toBeVisible();
@@ -185,8 +187,9 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
   await page.evaluate(() => Object.defineProperty(document.documentElement, "requestFullscreen", { value: undefined }));
   await page.getByRole("button", { name: "Modo telão" }).click();
   await expect(page.getByRole("img", { name: "QR Code do convite da festa" })).toBeVisible();
-  for (const [width, height] of [[1024, 768], [1366, 768], [1920, 1080]]) {
+  for (const [width, height, pessoas] of [[1024, 768, 7], [1366, 768, 7], [1920, 1080, 10], [2560, 1440, 12]]) {
     await page.setViewportSize({ width, height });
+    await expect(ranking.getByRole("listitem")).toHaveCount(pessoas);
     for (const bloco of [grafico, ranking, times, perguntas]) {
       await expect(bloco).toBeInViewport({ ratio: 1 });
     }
@@ -194,6 +197,10 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
       document.documentElement.scrollWidth - innerWidth,
       document.documentElement.scrollHeight - innerHeight,
     ])).toEqual([0, 0]);
+    if (height >= 1080) {
+      expect((await grafico.locator(".recharts-wrapper").boundingBox())!.height).toBeGreaterThan(height - 650);
+      expect((await page.getByRole("main").boundingBox())!.width).toBe(width);
+    }
   }
   await times.getByRole("button", { name: "Ver todos os 6 times" }).click();
   await expect(times.getByRole("listitem")).toHaveCount(6);
@@ -202,6 +209,66 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
   await expect(perguntas.locator("dt")).toHaveCount(4);
   await expect(perguntas.getByText("Quem mais bebeu na última hora?")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("telão alterna painel, QR Code e fotos do feed com reações", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(convite);
+  const cadastro = await page.request.post("/api/participantes", { data: { nome: "Pessoa do telão", area: "Tecnologia" } });
+  expect(cadastro.ok()).toBeTruthy();
+  const { token } = await cadastro.json();
+  const headers = { "x-token": token };
+  const foto = { name: "selfie.png", mimeType: "image/png", buffer: await readFile(selfie) };
+  const copo = await page.request.post("/api/copos", { headers, multipart: { foto } });
+  expect(copo.ok()).toBeTruthy();
+  const postagem = await page.request.post("/api/feed/mensagens", {
+    headers, multipart: { tipo: "foto", foto, texto: "Um momento no telão" },
+  });
+  expect(postagem.ok()).toBeTruthy();
+  const { mensagem } = await postagem.json();
+  expect((await page.request.post("/api/feed/reacoes", {
+    headers, data: { alvoTipo: "mensagem", alvoId: mensagem.id, emoji: "coroa" },
+  })).ok()).toBeTruthy();
+
+  await page.goto("/dashboard");
+  await page.evaluate(() => Object.defineProperty(document.documentElement, "requestFullscreen", { value: undefined }));
+  await page.clock.install();
+  await page.getByRole("button", { name: "Modo telão" }).click();
+  const telas = page.getByRole("group", { name: "Telas do telão" });
+  await expect(telas.getByRole("button", { name: "Painel", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await page.clock.fastForward(30_000);
+  const qr = page.getByRole("img", { name: "QR Code para entrar na festa" });
+  await expect(qr).toBeVisible();
+  await expect.poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(500);
+  await expect(qr).toBeInViewport({ ratio: 1 });
+
+  await page.clock.fastForward(12_000);
+  const fotos = page.getByRole("region", { name: "Fotos do feed" });
+  await expect(fotos.getByText("Um momento no telão", { exact: true })).toBeVisible();
+  await expect(fotos.getByRole("list", { name: "Reações à foto" })).toContainText("Lenda 1");
+  await expect(fotos).toBeInViewport({ ratio: 1 });
+  await page.clock.fastForward(6_000);
+  await expect(fotos.getByText("2 de 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pausar apresentação" }).click();
+  await page.clock.fastForward(30_000);
+  await expect(fotos.getByText("2 de 2", { exact: true })).toBeVisible();
+  expect((await page.request.post("/api/feed/reacoes", {
+    headers, data: { alvoTipo: "mensagem", alvoId: mensagem.id, emoji: "saude" },
+  })).ok()).toBeTruthy();
+  await fotos.getByRole("button", { name: "Foto anterior" }).click();
+  await expect(fotos.getByText("Um momento no telão", { exact: true })).toBeVisible();
+  await page.clock.fastForward(8_000);
+  await expect(fotos.getByRole("list", { name: "Reações à foto" })).toContainText("Saúde! 1");
+  await page.getByRole("button", { name: "Retomar apresentação" }).click();
+  await page.clock.fastForward(24_000);
+  await expect(page.getByRole("region", { name: "Consumo acumulado" })).toBeVisible();
+  await telas.getByRole("button", { name: "QR Code", exact: true }).click();
+  await expect(qr).toBeVisible();
+  await telas.getByRole("button", { name: "Painel", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Consumo acumulado" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Modo telão" })).toBeVisible();
 });
 
 test("feed mantém recados, comentários e reações e a Evolução apresenta as selfies", async ({ page, baseURL }) => {
@@ -823,6 +890,11 @@ test("navegação e ações de captura no celular", async ({ browser, baseURL },
     await expect(previa.getByRole("button", { name: "Tirar outra selfie", exact: true })).toBeVisible();
     await expect(previa.getByRole("button", { name: "Anexar outra imagem", exact: true })).toBeVisible();
     const registrar = previa.getByRole("button", { name: "Registrar copo", exact: true });
+    await expect(previa.getByRole("textbox", { name: "Legenda para o feed (opcional)" })).toHaveCount(0);
+    await previa.getByRole("button", { name: "Ampliar prévia da selfie", exact: true }).click();
+    const fotoAmpliada = page.getByRole("dialog", { name: "Prévia da selfie" });
+    await expect(fotoAmpliada.getByRole("img", { name: "Prévia ampliada da sua selfie" })).toBeVisible();
+    await fotoAmpliada.getByRole("button", { name: "Fechar prévia" }).click();
 
     for (const [width, height] of [[320, 568], [360, 640], [430, 932], [667, 375]]) {
       await page.setViewportSize({ width, height });
@@ -831,13 +903,23 @@ test("navegação e ações de captura no celular", async ({ browser, baseURL },
         return area.top >= 0 && Math.abs(area.bottom - window.innerHeight) <= 2 &&
           document.documentElement.scrollWidth <= window.innerWidth;
       })).toBe(true);
-      await registrar.evaluate((elemento) => elemento.scrollIntoView({ block: "center" }));
+      if (height < width) {
+        await registrar.evaluate((elemento) => elemento.scrollIntoView({ block: "center" }));
+      } else {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect(registrar).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height + 1);
+      }
       const botao = (await registrar.boundingBox())!;
       expect(botao.y + botao.height).toBeLessThan((await rodape.boundingBox())!.y);
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("textbox", { name: "Legenda para o feed (opcional)" }).fill("Selfie mobile");
+    await previa.getByRole("button", { name: "Adicionar legenda" }).click();
+    const dialogoLegenda = page.getByRole("dialog", { name: "Legenda da foto" });
+    await dialogoLegenda.getByRole("textbox", { name: "Legenda para o feed (opcional)" }).fill("Selfie mobile");
+    await dialogoLegenda.getByRole("button", { name: "Concluir" }).click();
+    await expect(previa.getByRole("button", { name: "Editar legenda" })).toBeVisible();
     await registrar.click();
     await expect(page.getByText("Copo registrado · ≈ 300 ml")).toBeVisible();
     await expect(captura.getByText(/Próximo registro em/)).toBeVisible();

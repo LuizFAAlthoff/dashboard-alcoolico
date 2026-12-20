@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Check, CheckCircle2, CircleAlert, Clock, ImagePlus } from "lucide-react";
+import { Camera, Check, CheckCircle2, CircleAlert, Clock, ImagePlus, MessageSquarePlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { IconeTorneira } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -154,7 +155,7 @@ export default function Copo() {
   useEffect(() => {
     if (estado !== "pronto" || !focarAcao.current) return;
     const destino = foto ? tituloPrevia.current : confirmacao.current;
-    destino?.focus();
+    destino?.focus({ preventScroll: Boolean(foto) });
     focarAcao.current = false;
   }, [estado, foto]);
 
@@ -297,24 +298,67 @@ export default function Copo() {
     }
   }
 
+  function campoLegenda(id: string) {
+    return (
+      <div className="space-y-2">
+        <Label htmlFor={id}>Legenda para o feed (opcional)</Label>
+        <Input
+          id={id}
+          value={legenda}
+          onChange={(e) => setLegenda(e.target.value)}
+          maxLength={140}
+          disabled={ocupado}
+          placeholder="Ex.: Primeira gelada do dia!"
+          className="h-11 bg-card px-3 text-base md:text-base"
+        />
+        {contabiliza && <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
+          {LEGENDAS_RAPIDAS.map((sugestao) => {
+            const selecionada = legenda === sugestao;
+            return (
+              <button
+                key={sugestao}
+                type="button"
+                disabled={ocupado}
+                aria-pressed={selecionada}
+                onClick={() => setLegenda((atual) => (atual === sugestao ? "" : sugestao))}
+                className={cn(
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  selecionada
+                    ? "border-transparent bg-tinta text-[#fffbf2] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+                    : "border-foreground/[0.10] bg-foreground/[0.04] text-muted-foreground hover:border-foreground/[0.22] hover:bg-foreground/[0.08] hover:text-foreground",
+                )}
+              >
+                {selecionada && (
+                  <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+                )}
+                {sugestao}
+              </button>
+            );
+          })}
+        </div>}
+      </div>
+    );
+  }
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[512px] flex-1 flex-col">
-      <div className="flex flex-1 flex-col gap-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pt-8 lg:pb-8">
+      <div className="flex flex-1 flex-col gap-3 pt-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:gap-4 lg:pt-8 lg:pb-8">
         <div className="hidden lg:block"><NavegacaoEvento /></div>
-        <header className="flex items-start justify-between gap-3 border-b border-border pb-3">
+        <header className="flex items-center justify-between gap-2 border-b border-border pb-2 lg:items-start lg:gap-3 lg:pb-3">
           <div className="min-w-0 flex-1 space-y-1">
-            <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Registrar copo</h1>
+            <h1 className="text-[22px]/7 font-[650] tracking-tight lg:text-[28px]/[34px]">Registrar copo</h1>
             {eu && (
-              <p className="wrap-anywhere text-muted-foreground">
-                <span className="block font-medium text-foreground">{eu.participante.nome}</span>
-                <span className="block text-sm">{eu.participante.area}</span>
+              <p className="truncate text-xs text-muted-foreground lg:wrap-anywhere lg:whitespace-normal lg:text-base">
+                <span className="font-medium text-foreground lg:block">{eu.participante.nome}</span>
+                <span aria-hidden="true" className="lg:hidden"> · </span>
+                <span className="lg:block lg:text-sm">{eu.participante.area}</span>
               </p>
             )}
           </div>
           {eu && (
             <div className="max-w-full shrink-0 text-right">
-              <p className="text-4xl/10 font-semibold tracking-tight tabular-nums">{num(eu.copos)}</p>
-              <p className="text-sm text-muted-foreground">{eu.copos === 1 ? "copo" : "copos"}</p>
+              <p className="text-2xl/7 font-semibold tracking-tight tabular-nums lg:text-4xl/10">{num(eu.copos)}</p>
+              <p className="text-xs text-muted-foreground lg:text-sm">{eu.copos === 1 ? "copo" : "copos"}</p>
             </div>
           )}
         </header>
@@ -347,7 +391,7 @@ export default function Copo() {
             </div>
 
             <fieldset disabled={ocupado}>
-              <legend className="mb-2 text-sm font-medium">O que você quer registrar?</legend>
+              <legend className="mb-1.5 text-xs font-medium lg:mb-2 lg:text-sm">O que você quer registrar?</legend>
               <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
                 {(Object.keys(TIPOS_REGISTRO) as (keyof typeof TIPOS_REGISTRO)[]).map((tipo) => (
                   <label key={tipo}>
@@ -367,32 +411,45 @@ export default function Copo() {
             </fieldset>
 
             {foto ? (
-              <section aria-labelledby="preview" className="space-y-3">
-                <h2 ref={tituloPrevia} id="preview" tabIndex={-1} className="text-lg leading-6 font-semibold focus:outline-none">
-                  Prévia da selfie
-                </h2>
-                <div className="flex items-center justify-center rounded-xl border border-border bg-card p-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="h-auto max-h-[36dvh] max-w-full rounded-md object-contain" />
+              <section aria-labelledby="preview" className="space-y-2 lg:space-y-3">
+                <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 rounded-xl border border-border bg-card px-2 py-1.5 lg:block lg:space-y-3 lg:border-0 lg:bg-transparent lg:p-0">
+                  <h2 ref={tituloPrevia} id="preview" tabIndex={-1} className="sr-only font-semibold focus:outline-none lg:not-sr-only lg:text-lg">
+                    Prévia da selfie
+                  </h2>
+                  <Dialog>
+                    <DialogTrigger aria-label="Ampliar prévia da selfie" className="aspect-square overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="size-full object-contain" />
+                    </DialogTrigger>
+                    <DialogContent closeLabel="Fechar prévia" className="gap-2 pt-10">
+                      <DialogTitle>Prévia da selfie</DialogTitle>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia ampliada da sua selfie" className="max-h-[72dvh] w-full rounded-md object-contain" />
+                    </DialogContent>
+                  </Dialog>
+                  <div className="hidden items-center justify-center rounded-xl border border-border bg-card p-2 lg:flex">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={foto.url} width={foto.largura} height={foto.altura} alt="Prévia da sua selfie" className="h-auto max-h-[36dvh] max-w-full rounded-md object-contain" />
+                  </div>
+                  <div className="flex min-w-0 flex-col items-start lg:flex-row lg:flex-wrap lg:gap-x-2">
+                    <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="max-w-full px-2 text-xs lg:text-sm" onClick={() => camera.current?.click()}>
+                      <Camera aria-hidden="true" /> Tirar outra selfie
+                    </Button>
+                    <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="max-w-full px-2 text-xs lg:text-sm" onClick={() => galeria.current?.click()}>
+                      <ImagePlus aria-hidden="true" /> Anexar outra imagem
+                    </Button>
+                    {!contabiliza && <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2 text-xs lg:text-sm" onClick={() => setFoto(null)}>
+                      Remover foto
+                    </Button>}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-x-2">
-                  <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => camera.current?.click()}>
-                    <Camera aria-hidden="true" /> Tirar outra selfie
-                  </Button>
-                  <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => galeria.current?.click()}>
-                    <ImagePlus aria-hidden="true" /> Anexar outra imagem
-                  </Button>
-                  {!contabiliza && <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => setFoto(null)}>
-                    Remover foto
-                  </Button>}
-                </div>
-                {contabiliza && <fieldset disabled={ocupado} className="space-y-2">
-                  <legend className="mb-2 text-sm font-medium">Quanto chopp tem no copo?</legend>
-                  <div className="grid grid-cols-3 gap-2">
+                {contabiliza && <fieldset disabled={ocupado}>
+                  <legend className="mb-1.5 text-xs font-medium lg:mb-2 lg:text-sm">Quanto chopp tem no copo?</legend>
+                  <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
                     {(Object.entries(NIVEIS_COPO) as [NivelCopo, (typeof NIVEIS_COPO)[NivelCopo]][]).map(([valor, opcao]) => (
                       <label key={valor} className="min-w-0">
                         <input type="radio" name="nivel-copo" value={valor} checked={nivel === valor} onChange={() => setNivel(valor)} className="peer sr-only" />
-                        <span className="flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-2 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:text-sm">
+                        <span className="flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-1 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 lg:min-h-14 lg:py-2 lg:text-sm">
                           {opcao.rotulo}
                           <span className="tabular-nums">≈ {num(estimarVolume(eu.copoMl, valor))} ml</span>
                         </span>
@@ -400,53 +457,27 @@ export default function Copo() {
                     ))}
                   </div>
                 </fieldset>}
-                <div className="space-y-2">
-                  <Label htmlFor="legenda-copo">Legenda para o feed (opcional)</Label>
-                  <Input
-                    id="legenda-copo"
-                    value={legenda}
-                    onChange={(e) => setLegenda(e.target.value)}
-                    maxLength={140}
-                    disabled={ocupado}
-                    placeholder="Ex.: Primeira gelada do dia!"
-                    className="h-11 bg-card px-3 text-base md:text-base"
-                  />
-                  {contabiliza && <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
-                    {LEGENDAS_RAPIDAS.map((sugestao) => {
-                      const selecionada = legenda === sugestao;
-                      return (
-                        <button
-                          key={sugestao}
-                          type="button"
-                          disabled={ocupado}
-                          aria-pressed={selecionada}
-                          onClick={() => setLegenda((atual) => (atual === sugestao ? "" : sugestao))}
-                          className={cn(
-                            "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                            selecionada
-                              ? "border-transparent bg-tinta text-[#fffbf2] shadow-sm forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
-                              : "border-foreground/[0.10] bg-foreground/[0.04] text-muted-foreground hover:border-foreground/[0.22] hover:bg-foreground/[0.08] hover:text-foreground",
-                          )}
-                        >
-                          {selecionada && (
-                            <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-                          )}
-                          {sugestao}
-                        </button>
-                      );
-                    })}
-                  </div>}
+                <div className="lg:hidden">
+                  <Dialog>
+                    <DialogTrigger disabled={ocupado} render={<Button type="button" size="touch" variant="ghost" className="max-w-full px-2" />}>
+                      <MessageSquarePlus aria-hidden="true" /> {legenda.trim() ? "Editar legenda" : "Adicionar legenda"}
+                    </DialogTrigger>
+                    <DialogContent closeLabel="Fechar legenda" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+                      <DialogTitle>Legenda da foto</DialogTitle>
+                      {campoLegenda("legenda-mobile")}
+                      <DialogClose render={<Button type="button" size="action" />}>Concluir</DialogClose>
+                    </DialogContent>
+                  </Dialog>
                 </div>
-                <div className="space-y-2">
-                  {avisoEspera}
+                <div className="hidden lg:block">{campoLegenda("legenda-desktop")}</div>
+                <div>
                   {contabiliza ? <BotaoChopp
                     estado={faseBotao}
                     pronto
                     disabled={ocupado || espera > 0}
-                    aria-describedby={espera > 0 ? "espera-registro" : undefined}
                     onClick={registrar}
                     icone={ocupado ? <Spinner aria-hidden="true" /> : <Check aria-hidden="true" />}
-                    rotulo={estado === "enviando" ? "Registrando…" : estado === "processando" ? "Preparando foto…" : "Registrar copo"}
+                    rotulo={estado === "enviando" ? "Registrando…" : estado === "processando" ? "Preparando foto…" : espera > 0 ? `Próximo registro em ${espera} s` : "Registrar copo"}
                   /> : <Button type="button" size="action" className="w-full" disabled={ocupado} onClick={registrar}>
                     {estado === "enviando" ? <><Spinner aria-hidden="true" /> Publicando…</> : "Publicar no feed"}
                   </Button>}
