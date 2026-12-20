@@ -245,9 +245,10 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
     "Quem mais bebeu na última hora?",
     "Qual a foto mais curtida da festa?",
     "Quem está mais hidratado?",
+    "Quem mais tomou drinks?",
     "Quem mais movimentou o feed?",
   ]);
-  await expect(perguntas.locator("dd")).toHaveCount(7);
+  await expect(perguntas.locator("dd")).toHaveCount(8);
   await expect(perguntas.locator("dd").nth(1)).toContainText("2 copos");
 
   // Mantém as dimensões emuladas mesmo nos navegadores que redimensionam a janela ao entrar em tela cheia.
@@ -283,7 +284,7 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
   await page.getByRole("button", { name: "Sair do telão" }).click();
   await expect(times.getByRole("button", { name: "Ver todos os 6 times" })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 680 });
-  await expect(perguntas.locator("dt")).toHaveCount(7);
+  await expect(perguntas.locator("dt")).toHaveCount(8);
   await expect(perguntas.getByText("Quem mais bebeu na última hora?")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
@@ -1371,6 +1372,9 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
   await registrar(time[2]);
   expect((await request.post("/api/feed/mensagens", { headers: { "x-token": ana }, multipart: { tipo: "agua", texto: "Água!" } })).ok()).toBeTruthy();
   expect((await request.post("/api/feed/mensagens", { headers: { "x-token": time[0] }, data: { texto: "Bora, Dados!" } })).ok()).toBeTruthy();
+  for (const quem of [time[2], time[1]]) {
+    expect((await request.post("/api/feed/mensagens", { headers: { "x-token": quem }, multipart: { tipo: "drink", texto: "Caipirinha" } })).ok()).toBeTruthy();
+  }
   expect((await request.post("/api/feed/reacoes", {
     headers: { "x-token": ana }, data: { alvoTipo: "copo", alvoId: copoBia.id, emoji: "saude" },
   })).ok()).toBeTruthy();
@@ -1391,6 +1395,9 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
     maisHidratado: { nome: "Ana Pioneira", total: 1 },
     maisAtivoFeed: { nome: "Bia Dados", total: 1 },
   });
+  // Empate em drinks: ordem alfabética.
+  expect(painel.social.rankingDrinks.map(({ nome, total }: { nome: string; total: number }) => [nome, total]))
+    .toEqual([["Caio Dados", 1], ["Duda Dados", 1]]);
 
   await page.context().addCookies([{ name: "chopp_bi_token", value: time[0], url: baseURL! }]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1401,6 +1408,8 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
   const perguntas = page.getByRole("region", { name: "Perguntas temáticas" });
   await expect(perguntas.getByText("Quem está mais hidratado?")).toBeVisible();
   await expect(perguntas.getByText("1 copo de água", { exact: true })).toBeVisible();
+  await expect(perguntas.getByText("Quem mais tomou drinks?")).toBeVisible();
+  await expect(perguntas.getByText("1 drink", { exact: true })).toBeVisible();
   await page.goto("/inicio");
   await expect(page.getByRole("status", { name: "Previsão do barril" })).toHaveText(/O barril secou!/);
 

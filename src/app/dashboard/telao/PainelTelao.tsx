@@ -57,7 +57,7 @@ export function PainelTelao({ dados, aoVivo = [] }: { dados: Dashboard; aoVivo?:
         <div className="grid min-h-0 grid-rows-[minmax(0,1.05fr)_minmax(0,1fr)] gap-[0.9em]">
           <Grafico dados={dados} />
           <div className="grid min-h-0 grid-cols-2 gap-[0.9em]">
-            <Times dados={dados.areas} />
+            <TimesOuDrinks dados={dados} />
             <Perguntas dados={dados} />
           </div>
         </div>
@@ -161,6 +161,57 @@ function Grafico({ dados }: { dados: Dashboard }) {
           <p className="grid h-full place-items-center text-[1.2em] text-muted-foreground">O gráfico começa no primeiro brinde.</p>
         )}
       </div>
+    </section>
+  );
+}
+
+const ROTACAO_DRINKS_MS = 12_000;
+
+/** Alterna a corrida dos times com o ranking de drinks (só quando alguém já registrou drink). */
+function TimesOuDrinks({ dados }: { dados: Dashboard }) {
+  const drinks = dados.social?.rankingDrinks ?? [];
+  const temDrinks = drinks.length > 0;
+  const [mostrarDrinks, setMostrarDrinks] = useState(false);
+  useEffect(() => {
+    if (!temDrinks) return;
+    const intervalo = setInterval(() => setMostrarDrinks((atual) => !atual), ROTACAO_DRINKS_MS);
+    return () => clearInterval(intervalo);
+  }, [temDrinks]);
+  if (temDrinks && mostrarDrinks) return <RankingDrinks drinks={drinks} pessoas={dados.ranking} />;
+  return <Times dados={dados.areas} />;
+}
+
+function RankingDrinks({ drinks, pessoas }: { drinks: NonNullable<Dashboard["social"]>["rankingDrinks"]; pessoas: Dashboard["ranking"] }) {
+  const top = drinks.slice(0, LIMITE_TIMES);
+  const foto = new Map(pessoas.map((p) => [p.id, p.foto]));
+  const maximo = top[0]?.total || 1;
+  const total = drinks.reduce((soma, d) => soma + d.total, 0);
+  return (
+    <section role="region" aria-labelledby="ranking-drinks" className={cn(cartao, "telao-entra flex min-h-0 flex-col p-[0.9em]")}>
+      <div className="flex items-baseline justify-between gap-[0.6em]">
+        <h2 id="ranking-drinks" className={tituloCartao}>Ranking de drinks 🍹</h2>
+        <p className="text-[0.95em] text-muted-foreground tabular-nums">{num(total)} {total === 1 ? "drink" : "drinks"} na festa</p>
+      </div>
+      <ol className="mt-[0.6em] flex min-h-0 flex-1 flex-col">
+        {top.map((pessoa, i) => (
+          <li key={pessoa.id} className="telao-entra flex max-h-[4.2em] min-h-0 flex-1 items-center gap-[0.6em]" style={{ animationDelay: `${i * 90}ms` }}>
+            <span className="w-[1.2em] text-center font-display text-[1.1em] font-bold text-muted-foreground tabular-nums">{i + 1}</span>
+            <AvatarPessoa foto={foto.get(pessoa.id) ?? null} nome={pessoa.nome} className="size-[2.2em]" classNameIniciais="bg-secondary text-[0.8em] font-semibold text-foreground" />
+            <div className="min-w-0 flex-1 space-y-[0.25em]">
+              <div className="flex items-baseline justify-between gap-[0.5em]">
+                <p className="truncate text-[1.1em] font-semibold">{pessoa.nome}</p>
+                <p className="shrink-0 text-[1.1em] font-bold tabular-nums">
+                  {num(pessoa.total)} <span className="text-[0.85em] font-normal text-muted-foreground">{pessoa.total === 1 ? "drink" : "drinks"}</span>
+                </p>
+              </div>
+              <div aria-hidden="true" className="h-[0.6em] overflow-hidden rounded-full bg-secondary ring-1 ring-foreground/[0.06] ring-inset">
+                <div className="h-full rounded-full bg-gradient-to-r from-[#ff8fa3] to-[#e0457b] transition-[width] duration-[1400ms] ease-out"
+                  style={{ width: `${Math.max(6, (pessoa.total / maximo) * 100)}%` }} />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
