@@ -5,7 +5,8 @@ import path from "node:path";
 import { setTimeout as esperar } from "node:timers/promises";
 import { neon } from "@neondatabase/serverless";
 import { COOLDOWN_SEGUNDOS, DEFAULTS } from "./config";
-import { calcularRankingIndividual, chaveArea, chaveNome } from "./stats";
+import { ehGenero, type Genero } from "./genero";
+import { chaveArea, chaveNome, podioAtual } from "./stats";
 import type {
   Ajustes,
   AlvoReacao,
@@ -35,7 +36,8 @@ interface Banco {
   listarInscricoesPush(): Promise<InscricaoPush[]>;
   salvarInscricaoPush(inscricao: InscricaoPush): Promise<void>;
   apagarInscricaoPush(endpoint: string, participanteId: string, auth?: string): Promise<void>;
-  registrarLiderPush(somenteInicializar?: boolean): Promise<boolean>;
+  /** Grava o pódio atual (IDs do top 3) e devolve o anterior e o novo quando ele mudou. */
+  registrarPodioPush(somenteInicializar?: boolean): Promise<{ antes: string[]; depois: string[] } | null>;
   /** Marca o lembrete da hora `slot` (epoch ms) como enviado; devolve false se outro processo já enviou. */
   reivindicarLembretePush(slot: number): Promise<boolean>;
   ultimoCopo(participanteId: string): Promise<Copo | null>;
@@ -79,6 +81,16 @@ function lerLista(valor: string): string[] {
     return Array.isArray(lista) ? lista.filter((item): item is string => typeof item === "string") : [];
   } catch {
     return [];
+  }
+}
+
+function lerGeneros(valor: string): Ajustes["generos"] {
+  try {
+    const mapa = JSON.parse(valor) as unknown;
+    if (!mapa || typeof mapa !== "object" || Array.isArray(mapa)) return {};
+    return Object.fromEntries(Object.entries(mapa).filter((par): par is [string, Genero] => ehGenero(par[1])));
+  } catch {
+    return {};
   }
 }
 
@@ -308,24 +320,33 @@ function bancoPostgres(url: string): Banco {
       await sql`DELETE FROM inscricoes_push WHERE endpoint = ${endpoint} AND participante_id = ${participanteId}
         AND (${auth ?? null}::text IS NULL OR auth = ${auth ?? null})`;
     },
-    async registrarLiderPush(somenteInicializar = false) {
+    async registrarPodioPush(somenteInicializar = false) {
       await migrar();
-      const [, gravados] = await sql.transaction([
+      const [, gravados] = (await sql.transaction([
         sql`SELECT pg_advisory_xact_lock(1697062191)`,
-        sql`INSERT INTO ajustes (chave, valor)
-          SELECT 'liderPush', COALESCE((
-            SELECT p.id FROM participantes p JOIN copos c ON c.participante_id = p.id
-            GROUP BY p.id, p.nome
-            ORDER BY count(*) DESC,
-              sum(COALESCE(c.volume_ml, (SELECT valor::double precision FROM ajustes WHERE chave = 'copoMl'), ${DEFAULTS.copoMl})) DESC,
-              date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
-            LIMIT 1
+        sql`WITH anterior AS (SELECT valor FROM ajustes WHERE chave = 'podioPush')
+          INSERT INTO ajustes (chave, valor)
+          SELECT 'podioPush', COALESCE((
+            SELECT string_agg(id, ',' ORDER BY ordem) FROM (
+              SELECT p.id, row_number() OVER (
+                ORDER BY count(*) DESC,
+                  sum(COALESCE(c.volume_ml, (SELECT valor::double precision FROM ajustes WHERE chave = 'copoMl'), ${DEFAULTS.copoMl})) DESC,
+                  date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
+              ) AS ordem
+              FROM participantes p JOIN copos c ON c.participante_id = p.id
+              GROUP BY p.id, p.nome
+              ORDER BY ordem
+              LIMIT 3
+            ) topo
           ), '')
           ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor
           WHERE NOT ${somenteInicializar}::boolean AND ajustes.valor <> EXCLUDED.valor
-          RETURNING valor`,
-      ]);
-      return !somenteInicializar && gravados.length > 0;
+          RETURNING valor, (SELECT valor FROM anterior) AS antes`,
+      ])) as [unknown, { valor: string; antes: string | null }[]];
+      const linha = gravados[0];
+      if (somenteInicializar || !linha || linha.antes === null) return null;
+      const lista = (valor: string) => valor.split(",").filter(Boolean);
+      return { antes: lista(linha.antes), depois: lista(linha.valor) };
     },
     async reivindicarLembretePush(slot) {
       await migrar();
@@ -517,7 +538,7 @@ function bancoPostgres(url: string): Banco {
         sql`DELETE FROM copos c RETURNING CASE WHEN ${manterPerfis} AND EXISTS (
           SELECT 1 FROM participantes p WHERE p.foto_perfil = c.foto
         ) THEN NULL ELSE c.foto END AS foto`,
-        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm', 'missao')`,
+        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'podioPush', 'lembretePush', 'encerradaEm', 'missao')`,
         ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
       const rows = [...registros, ...publicacoes, ...perfis] as { foto: string | null }[];
@@ -544,6 +565,7 @@ function bancoPostgres(url: string): Banco {
         if (r.chave === "inicioContagem" || r.chave === "fimContagem") a[r.chave] = r.valor;
         if (r.chave === "missao") a.missao = lerMissao(r.valor);
         if (r.chave === "equipesExtras") a.equipesExtras = lerLista(r.valor);
+        if (r.chave === "generos") a.generos = lerGeneros(r.valor);
       }
       return a;
     },
@@ -574,7 +596,7 @@ type Arquivo = {
   reacoes: Reacao[];
   ajustes: Partial<Ajustes>;
   inscricoesPush: InscricaoPush[];
-  liderPush?: string;
+  podioPush?: string[];
   lembretePush?: number;
 };
 
@@ -595,7 +617,7 @@ function bancoLocal(): Banco {
         reacoes: Array.isArray(bruto.reacoes) ? bruto.reacoes : [],
         ajustes: bruto.ajustes ?? {},
         inscricoesPush: bruto.inscricoesPush ?? [],
-        liderPush: bruto.liderPush,
+        podioPush: bruto.podioPush,
         lembretePush: bruto.lembretePush,
       };
     } catch (erro) {
@@ -691,13 +713,13 @@ function bancoLocal(): Banco {
       d.inscricoesPush = d.inscricoesPush.filter((i) =>
         !(i.endpoint === endpoint && i.participanteId === participanteId && (auth === undefined || i.keys.auth === auth)));
     }),
-    registrarLiderPush: (somenteInicializar = false) => alterar((d) => {
-      if (somenteInicializar && d.liderPush !== undefined) return false;
-      const ranking = calcularRankingIndividual(d.participantes, d.copos, d.ajustes.copoMl ?? DEFAULTS.copoMl);
-      const lider = ranking.find(({ copos }) => copos > 0)?.id ?? "";
-      const mudou = d.liderPush !== lider;
-      d.liderPush = lider;
-      return mudou && !somenteInicializar;
+    registrarPodioPush: (somenteInicializar = false) => alterar((d) => {
+      if (somenteInicializar && d.podioPush !== undefined) return null;
+      const depois = podioAtual(d.participantes, d.copos, d.ajustes.copoMl ?? DEFAULTS.copoMl);
+      const antes = d.podioPush;
+      d.podioPush = depois;
+      if (somenteInicializar || antes === undefined || antes.join() === depois.join()) return null;
+      return { antes, depois };
     }),
     reivindicarLembretePush: (slot) => alterar((d) => {
       if ((d.lembretePush ?? 0) >= slot) return false;
@@ -874,7 +896,7 @@ function bancoLocal(): Banco {
         d.copos = [];
         d.mensagens = [];
         d.reacoes = [];
-        delete d.liderPush;
+        delete d.podioPush;
         delete d.lembretePush;
         delete d.ajustes.reservaLiberada;
         delete d.ajustes.encerradaEm;

@@ -43,11 +43,10 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
     mimeType: "image/png",
     buffer: await sharp(selfie).resize(800, 800).png().toBuffer(),
   });
-  await expect(page.getByRole("radio", { name: /Normal.*300 ml/ })).toBeChecked();
-  await expect(page.getByRole("radio", { name: /Meio cheio.*150 ml/ })).toBeVisible();
+  await expect(page.getByText("Quanto chopp tem no copo?")).toHaveCount(0);
+  await expect(page.getByText(/Meio cheio|Super cheio/)).toHaveCount(0);
   await page.setViewportSize({ width: 320, height: 720 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.getByText(/Super cheio/).click();
   await page.route("**/api/copos", async (rota) => {
     await rota.fetch();
     await rota.abort("failed");
@@ -55,7 +54,7 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
   await page.getByRole("button", { name: "Registrar copo" }).click();
   await expect(page.getByText(/Sua foto foi mantida/)).toBeVisible();
   await page.getByRole("button", { name: "Registrar copo" }).click();
-  await expect(page.getByText("Copo registrado · ≈ 375 ml")).toBeVisible();
+  await expect(page.getByText("Copo registrado · ≈ 300 ml")).toBeVisible();
 
   await page.goto("/feed");
   const abrirFoto = page.getByRole("button", { name: /Ampliar selfie de Ana Teste/ });
@@ -447,9 +446,14 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
     const { token } = await cadastro.json();
     const registro = await page.request.post("/api/copos", {
       headers: { "x-token": token },
-      multipart: { foto, nivel: nome === "Bia do Feed" ? "super" : "normal" },
+      multipart: { foto },
     });
     expect(registro.ok()).toBeTruthy();
+    if (nome === "Bia do Feed") {
+      // Todo copo vale 300 ml; a organização corrige o volume da Bia para ela liderar.
+      const { copo } = await registro.json();
+      expect((await page.request.post("/api/admin", { headers: admin, data: { acao: "corrigirCopo", id: copo.id, volumeMl: 375 } })).ok()).toBeTruthy();
+    }
     if (nome === nomes[0]) {
       await page.context().addCookies([{ name: "chopp_bi_token", value: token, url: baseURL! }]);
     }
@@ -1017,12 +1021,12 @@ test("a mesma selfie retorna o mesmo registro, bloqueia duplicatas e mantém o v
     expect(repetido.ok()).toBeTruthy();
     const { copo, total } = await primeiro.json();
     expect(total).toBe(1);
-    expect(copo.volumeMl).toBe(150);
+    expect(copo.volumeMl).toBe(300);
     expect((await repetido.json()).copo.id).toBe(copo.id);
     expect((await enviar(randomBytes(16).toString("hex"))).status()).toBe(429);
     expect((await visitante.get(`/api/fotos/${copo.foto}`)).status()).toBe(403);
     expect((await request.get(`/api/fotos/${copo.foto}`)).headers()["cache-control"]).toBe("private, max-age=31536000, immutable");
-    expect((await request.get("/api/dashboard").then((resposta) => resposta.json())).kpis.litros).toBeCloseTo(0.15);
+    expect((await request.get("/api/dashboard").then((resposta) => resposta.json())).kpis.litros).toBeCloseTo(0.3);
 
     await request.post("/api/admin", { headers: admin, data: { acao: "ajustes", copoMl: 400, estoqueLitros: 50 } });
     const estoqueAntes = await request.get("/api/dashboard").then((resposta) => resposta.json());
@@ -1032,8 +1036,8 @@ test("a mesma selfie retorna o mesmo registro, bloqueia duplicatas e mantém o v
     const estoqueDepois = await request.get("/api/dashboard").then((resposta) => resposta.json());
     expect(estoqueAntes.kpis.estoqueLitros).toBe(50);
     expect(estoqueDepois.kpis.estoqueLitros).toBe(80);
-    expect(estoqueDepois.kpis.estoqueRestanteL).toBeCloseTo(79.85);
-    expect((await request.get("/api/eu", { headers: { "x-token": token } }).then((resposta) => resposta.json())).litros).toBeCloseTo(0.15);
+    expect(estoqueDepois.kpis.estoqueRestanteL).toBeCloseTo(79.7);
+    expect((await request.get("/api/eu", { headers: { "x-token": token } }).then((resposta) => resposta.json())).litros).toBeCloseTo(0.3);
   } finally {
     await visitante.dispose();
   }
@@ -1371,7 +1375,9 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
   await registrar(ana);
   const copoBia = await registrar(time[0]);
   await registrar(time[1]);
-  await registrar(time[2]);
+  const copoDuda = await registrar(time[2]);
+  // Pódio cheio (Ana, Bia, Caio); com o copo corrigido para 400 ml, Duda passa todo mundo e vira narração no feed.
+  expect((await request.post("/api/admin", { headers: admin, data: { acao: "corrigirCopo", id: copoDuda.id, volumeMl: 400 } })).ok()).toBeTruthy();
   expect((await request.post("/api/feed/mensagens", { headers: { "x-token": ana }, multipart: { tipo: "agua", texto: "Água!" } })).ok()).toBeTruthy();
   expect((await request.post("/api/feed/mensagens", { headers: { "x-token": time[0] }, data: { texto: "Bora, Dados!" } })).ok()).toBeTruthy();
   for (const quem of [time[2], time[1]]) {
@@ -1385,6 +1391,8 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
   const textos = feed.eventos.map((e: { texto: string }) => e.texto);
   expect(textos).toContain("Ana Pioneira abriu a torneira: primeiro copo da festa!");
   expect(textos).toContain("Virada no ranking: Analistas de Dados passou Vendas!");
+  expect(textos).toContain("Duda Dados passou Ana Pioneira e assumiu a liderança!");
+  expect(feed.eventos.find((e: { texto: string }) => e.texto.startsWith("Duda Dados")).tipo).toBe("podio");
   expect(textos).toEqual(expect.arrayContaining(["Metade do barril já foi!", "O barril secou! Obrigado por participarem do CHOPP BI."]));
 
   const painel = await (await request.get("/api/dashboard")).json();
@@ -1604,4 +1612,51 @@ test("admin cria times que aparecem no cadastro e só remove time vazio", async 
   const removido = await acao({ acao: "removerEquipe", nome: "juridico" });
   expect(removido.ok()).toBeTruthy();
   expect((await removido.json()).ajustes.equipesExtras).toEqual(["Marketing Digital"]);
+});
+
+test("feminino × masculino: palpite pelo nome, correção no admin e filtro do pódio no celular", async ({ page, request }) => {
+  await request.get(convite);
+  const foto = { name: "selfie.png", mimeType: "image/png", buffer: await readFile(selfie) };
+  for (const nome of ["Lara Gênero", "Dani Gênero", "Otto Gênero"]) {
+    const cadastro = await request.post("/api/participantes", { data: { nome, area: "Vendas" } });
+    expect(cadastro.ok()).toBeTruthy();
+    const { token } = await cadastro.json();
+    expect((await request.post("/api/copos", { headers: { "x-token": token }, multipart: { foto, nivel: "super" } })).ok()).toBeTruthy();
+  }
+  const genero = async (nome: string) => {
+    const painel = await (await request.get("/api/dashboard")).json();
+    return painel.ranking.find((p: { nome: string }) => p.nome === nome);
+  };
+  // Todo copo vale 300 ml, mesmo se um app antigo mandar "super".
+  expect((await genero("Lara Gênero")).litros).toBeCloseTo(0.3);
+  expect((await genero("Lara Gênero")).genero).toBe("F");
+  expect((await genero("Otto Gênero")).genero).toBe("M");
+  const dani = await genero("Dani Gênero");
+  expect(dani.genero).toBe("F");
+
+  const acao = (data: object) => request.post("/api/admin", { headers: admin, data });
+  expect((await acao({ acao: "definirGenero", id: dani.id, genero: "X" })).status()).toBe(400);
+  expect((await request.post("/api/admin", { data: { acao: "definirGenero", id: dani.id, genero: "M" } })).status()).toBe(401);
+  expect((await acao({ acao: "definirGenero", id: dani.id, genero: "M" })).ok()).toBeTruthy();
+  expect((await genero("Dani Gênero")).genero).toBe("M");
+  const painel = await (await request.get("/api/dashboard")).json();
+  const feminino = painel.generos.find((g: { genero: string }) => g.genero === "F");
+  expect(feminino.pessoas).toBe(painel.ranking.filter((p: { genero: string }) => p.genero === "F").length);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(convite);
+  await page.goto("/dashboard");
+  const podio = page.getByRole("region", { name: "Pódio da festa" });
+  await podio.getByRole("button", { name: "Feminino" }).click();
+  const podioFeminino = page.getByRole("region", { name: "Pódio feminino" });
+  await expect(podioFeminino.getByRole("button", { name: "Feminino" })).toHaveAttribute("aria-pressed", "true");
+  const expandir = podioFeminino.getByRole("button", { name: "Ver ranking completo" });
+  if (await expandir.count()) await expandir.click();
+  await expect(podioFeminino.getByText("Lara Gênero").first()).toBeVisible();
+  await expect(podioFeminino.getByText("Otto Gênero")).toHaveCount(0);
+  await expect(podioFeminino.getByText("Dani Gênero")).toHaveCount(0);
+  const comparacao = page.getByRole("region", { name: "Feminino × Masculino" });
+  await comparacao.scrollIntoViewIfNeeded();
+  await expect(comparacao.getByText("copos por pessoa")).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

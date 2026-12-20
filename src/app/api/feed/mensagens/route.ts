@@ -3,7 +3,6 @@ import sharp from "sharp";
 import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { db } from "@/lib/db";
 import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
-import { agendarNotificacao } from "@/lib/notificacoes";
 import { TIPOS_PUBLICACAO, type MensagemFeed, type TipoPublicacao } from "@/lib/types";
 
 const COOLDOWN_MENSAGEM_MS = 3000;
@@ -101,7 +100,6 @@ async function _POST(req: Request) {
     return repetida ? confirmar(repetida) : festaEncerrada();
   }
   if (mensagem.foto !== chave) await descartar();
-  agendarNotificacao({ tipo: chave ? "foto" : copoId || mensagemId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
   return confirmar(mensagem);
 }
 

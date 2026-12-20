@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, MessageSquare, Repeat2, Send, SmilePlus, Trash2, X } from "lucide-react";
+import { ArrowUp, Beer, Camera, CircleAlert, Gauge, MessageSquare, Repeat2, Send, SmilePlus, Trash2, Trophy, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
@@ -508,7 +508,7 @@ export default function FeedPage() {
 
 const semAcao = async () => false;
 
-const ICONES_EVENTO = { primeiro: Beer, estoque: Gauge, "virada-time": Repeat2, lider: Crown } as const;
+const ICONES_EVENTO = { primeiro: Beer, estoque: Gauge, "virada-time": Repeat2, podio: Trophy } as const;
 
 /** Narração automática da festa (primeiro copo, marcos do barril e viradas no ranking). */
 function CardEventoFeed({ evento }: { evento: EventoFeed }) {

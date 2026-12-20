@@ -1,5 +1,6 @@
 import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "./config";
 import { ORDEM_MEDALHAS, type MedalhaId } from "./medalhas";
+import { generoDe } from "./genero";
 import { contagensVazias } from "./reacoes";
 import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, TipoPublicacao, TipoReacao } from "./types";
 
@@ -36,7 +37,10 @@ function agruparCopos(copos: Copo[]) {
   return porPessoa;
 }
 
-function montarRankingIndividual(participantes: Participante[], porPessoa: Map<string, Copo[]>, copoMl: number, agora: number, inicioJanela: number) {
+function montarRankingIndividual(
+  participantes: Participante[], porPessoa: Map<string, Copo[]>, copoMl: number, agora: number, inicioJanela: number,
+  generos?: Ajustes["generos"],
+) {
   return participantes
     .map((p) => {
       const meus = porPessoa.get(p.id) ?? [];
@@ -47,6 +51,7 @@ function montarRankingIndividual(participantes: Participante[], porPessoa: Map<s
         id: p.id,
         nome: p.nome,
         area: p.area,
+        genero: generoDe(p, generos),
         copos: meus.length,
         litros: meus.reduce((total, copo) => total + (copo.volumeMl ?? copoMl), 0) / 1000,
         ultimoCopo: ultimo?.criadoEm ?? null,
@@ -97,7 +102,21 @@ export function calcularDashboard(
       : null;
   const bebedores = porPessoa.size;
 
-  const ranking = montarRankingIndividual(participantes, porPessoa, ajustes.copoMl, agora, inicioJanela);
+  const ranking = montarRankingIndividual(participantes, porPessoa, ajustes.copoMl, agora, inicioJanela, ajustes.generos);
+
+  // ---- Feminino × masculino (média sobre todas as pessoas do grupo, como nos times)
+  const generos = (["F", "M"] as const).map((genero) => {
+    const grupo = ranking.filter((p) => p.genero === genero);
+    const coposGrupo = grupo.reduce((total, p) => total + p.copos, 0);
+    return {
+      genero,
+      pessoas: grupo.length,
+      bebedores: grupo.filter((p) => p.copos > 0).length,
+      copos: coposGrupo,
+      litros: grupo.reduce((total, p) => total + p.litros, 0),
+      mediaPorPessoa: grupo.length ? coposGrupo / grupo.length : 0,
+    };
+  });
 
   // ---- Por área (agrupa grafias diferentes: "TI", "ti", "T.I.")
   const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number; volumeMl: number }>();
@@ -182,6 +201,7 @@ export function calcularDashboard(
     },
     ranking,
     areas,
+    generos,
     serie,
     feed,
     destaques: { lider, areaMaisSedenta, embalado },
@@ -495,10 +515,39 @@ export function calcularSocial(
 
 export type EventoFeed = {
   id: string;
-  tipo: "primeiro" | "estoque" | "virada-time" | "lider";
+  tipo: "primeiro" | "estoque" | "virada-time" | "podio";
   texto: string;
   criadoEm: string;
 };
+
+/** Os 3 primeiros do ranking (IDs, em ordem), com o mesmo critério do ranking individual. */
+export function podioAtual(participantes: Participante[], copos: Copo[], copoMl: number) {
+  return calcularRankingIndividual(participantes, copos, copoMl).filter((p) => p.copos > 0).slice(0, 3).map((p) => p.id);
+}
+
+/**
+ * Frase da mudança no pódio, ou null se nada mudou. Enquanto o pódio ainda não
+ * tem 3 pessoas, as entradas não são anunciadas (o primeiro copo já tem evento).
+ */
+export function descreverMudancaPodio(antes: string[], depois: string[], nome: (id: string) => string) {
+  if (antes.length < 3 || antes.join() === depois.join()) return null;
+  const lider = depois[0];
+  if (lider && lider !== antes[0]) {
+    return antes[0] && depois.includes(antes[0])
+      ? `${nome(lider)} passou ${nome(antes[0])} e assumiu a liderança!`
+      : `${nome(lider)} assumiu a liderança!`;
+  }
+  const indice = depois.findIndex((id, i) => id !== antes[i]);
+  if (indice === -1) return "O pódio mudou!";
+  const quem = depois[indice];
+  const lugar = `${indice + 1}º lugar`;
+  if (!antes.includes(quem)) {
+    const saiu = antes.find((id) => !depois.includes(id));
+    return saiu ? `${nome(quem)} entrou no pódio em ${lugar} e tirou ${nome(saiu)}!` : `${nome(quem)} entrou no pódio em ${lugar}!`;
+  }
+  const passou = antes[indice];
+  return passou && passou !== quem ? `${nome(quem)} passou ${nome(passou)} e subiu para o ${lugar}!` : `${nome(quem)} subiu para o ${lugar}!`;
+}
 
 const MIN_COPOS_VIRADA = 3;
 const INTERVALO_VIRADA_MS = 10 * MIN;
@@ -534,7 +583,7 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
    * Acompanha um placar e anuncia quando outro competidor passa o líder anunciado.
    * `tamanho` divide a contagem (times competem pela média por pessoa).
    */
-  function placar(tipo: "virada-time" | "lider", texto: (novo: string, antigo: string) => string, tamanho: (chave: string) => number = () => 1) {
+  function placar(tipo: "virada-time", texto: (novo: string, antigo: string) => string, tamanho: (chave: string) => number = () => 1) {
     const contagem = new Map<string, number>();
     const valor = (chave: string) => (contagem.get(chave) ?? 0) / Math.max(1, tamanho(chave));
     let lider: string | null = null;
@@ -557,7 +606,21 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
   const nomePessoa = (id: string) => pessoa.get(id)?.nome ?? "Alguém";
   const pessoasNoTime = (k: string) => [...(nomesTime.get(k)?.values() ?? [])].reduce((soma, n) => soma + n, 0);
   const contarTime = placar("virada-time", (novo, antigo) => `Virada no ranking: ${nomeTime(novo)} passou ${nomeTime(antigo)}!`, pessoasNoTime);
-  const contarPessoa = placar("lider", (novo, antigo) => `${nomePessoa(novo)} passou ${nomePessoa(antigo)} e assumiu a liderança!`);
+  // Pódio: toda mudança entre os 3 primeiros vira evento (mesmo critério do ranking).
+  const placarPessoas = new Map<string, { copos: number; litros: number; ultimo: string }>();
+  let podio: string[] = [];
+  function contarPodio(autor: Participante, copo: Copo) {
+    const atual = placarPessoas.get(autor.id) ?? { copos: 0, litros: 0, ultimo: "" };
+    placarPessoas.set(autor.id, { copos: atual.copos + 1, litros: atual.litros + (copo.volumeMl ?? ajustes.copoMl), ultimo: copo.criadoEm });
+    const novo = [...placarPessoas.entries()]
+      .sort(([idA, a], [idB, b]) =>
+        b.copos - a.copos || b.litros - a.litros || a.ultimo.localeCompare(b.ultimo) || nomePessoa(idA).localeCompare(nomePessoa(idB)))
+      .slice(0, 3)
+      .map(([id]) => id);
+    const texto = descreverMudancaPodio(podio, novo, nomePessoa);
+    if (texto) eventos.push({ id: `podio-${copo.id}`, tipo: "podio", texto, criadoEm: copo.criadoEm });
+    podio = novo;
+  }
 
   copos.forEach((copo, indice) => {
     const autor = pessoa.get(copo.participanteId);
@@ -566,7 +629,7 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
       eventos.push({ id: `primeiro-${copo.id}`, tipo: "primeiro", texto: `${autor.nome} abriu a torneira: primeiro copo da festa!`, criadoEm: copo.criadoEm });
     }
     contarTime(chaveArea(autor.area) || "semarea", copo);
-    contarPessoa(autor.id, copo);
+    contarPodio(autor, copo);
     consumidoMl += copo.volumeMl ?? ajustes.copoMl;
     if (estoque > 0) {
       const restante = ((estoque - consumidoMl / 1000) / estoque) * 100;

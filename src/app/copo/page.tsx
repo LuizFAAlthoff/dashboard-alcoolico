@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BotaoChopp, type EstadoBotaoChopp } from "@/components/BotaoChopp";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { BarraInferior } from "@/components/BarraInferior";
-import { IconeNivelCopo, IconeRegistroAgua, IconeRegistroChopp, IconeRegistroDrink, IconeRegistroFoto, IconeTorneira } from "@/components/IconesChopp";
+import { IconeRegistroAgua, IconeRegistroChopp, IconeRegistroDrink, IconeRegistroFoto, IconeTorneira } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { comprimirFoto, esquecerToken, hora, idEnvio, lerResposta, lerToken, num, publicarMomento } from "@/lib/cliente";
-import { COOLDOWN_SEGUNDOS, estimarVolume, NIVEIS_COPO, type NivelCopo } from "@/lib/config";
+import { COOLDOWN_SEGUNDOS } from "@/lib/config";
 import { TIPOS_PUBLICACAO, type Copo as RegistroCopo, type TipoPublicacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +63,6 @@ export default function Copo() {
   const [legenda, setLegenda] = useState("");
   const [tipoRegistro, setTipoRegistro] = useState<"chopp" | TipoPublicacao>("chopp");
   const [publicado, setPublicado] = useState(false);
-  const [nivel, setNivel] = useState<NivelCopo>("normal");
   const [volumeConfirmado, setVolumeConfirmado] = useState<number | null>(null);
   const [confirmado, setConfirmado] = useState(false);
   const [posicaoConfirmada, setPosicaoConfirmada] = useState<number | null>(null);
@@ -199,7 +198,6 @@ export default function Copo() {
     setPrazo(prazoRegistro(dados.ultimoCopo));
     setFoto(null);
     setLegenda("");
-    setNivel("normal");
     setVolumeConfirmado(volumeMl);
     setPublicado(false);
     setConfirmado(true);
@@ -237,7 +235,6 @@ export default function Copo() {
       if (tipoRegistro === "chopp" && foto) {
         const formulario = new FormData();
         formulario.append("foto", foto.blob, "selfie.jpg");
-        formulario.append("nivel", nivel);
         if (legenda.trim()) formulario.append("legenda", legenda.trim());
         resposta = await fetch("/api/copos", {
           method: "POST",
@@ -460,21 +457,6 @@ export default function Copo() {
                     </Button>}
                   </div>
                 </div>
-                {contabiliza && <fieldset disabled={ocupado}>
-                  <legend className="mb-1.5 text-xs font-medium lg:mb-2 lg:text-sm">Quanto chopp tem no copo?</legend>
-                  <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
-                    {(Object.entries(NIVEIS_COPO) as [NivelCopo, (typeof NIVEIS_COPO)[NivelCopo]][]).map(([valor, opcao]) => (
-                      <label key={valor} className="min-w-0">
-                        <input type="radio" name="nivel-copo" value={valor} checked={nivel === valor} onChange={() => setNivel(valor)} className="peer sr-only" />
-                        <span className="flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-1 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 lg:min-h-14 lg:py-2 lg:text-sm">
-                          <IconeNivelCopo nivel={valor} className="mb-0.5 size-9 lg:size-10 [@media(max-height:699px)]:hidden" />
-                          {opcao.rotulo}
-                          <span className="tabular-nums">≈ {num(estimarVolume(eu.copoMl, valor))} ml</span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>}
                 <div className="lg:hidden">{editarLegenda()}</div>
                 <div className="hidden lg:block">{campoLegenda("legenda-desktop")}</div>
                 <div>

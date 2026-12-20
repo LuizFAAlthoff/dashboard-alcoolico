@@ -113,7 +113,7 @@ export function PreferenciaNotificacoes({ token }: { token: string }) {
       )}
       {preferencia.estado === "pronto" && (
         <>
-          <p className="text-sm text-muted-foreground">Receba avisos sobre recados, fotos e mudanças na liderança geral.</p>
+          <p className="text-sm text-muted-foreground">Receba um aviso sempre que o pódio da festa mudar.</p>
           <Button type="button" size="touch" variant="outline" onClick={alternar} disabled={ocupado}>
             {preferencia.ativa ? <BellOff aria-hidden="true" /> : <Bell aria-hidden="true" />}
             {preferencia.ativa ? "Desativar notificações" : "Ativar notificações"}

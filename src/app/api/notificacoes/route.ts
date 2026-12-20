@@ -31,7 +31,7 @@ export const POST = comAcessoEvento(async (req) => {
       typeof keys?.auth !== "string" || !/^[\w-]{22}$/.test(keys.auth)) {
     return Response.json({ erro: "Inscrição inválida." }, { status: 400, headers });
   }
-  await db.registrarLiderPush(true);
+  await db.registrarPodioPush(true);
   await db.salvarInscricaoPush({ endpoint, participanteId: eu.id, keys: { p256dh: keys.p256dh, auth: keys.auth } });
   return Response.json({ ativa: true }, { headers });
 });

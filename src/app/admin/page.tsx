@@ -17,6 +17,7 @@ import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
 import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/lib/config";
 import { deCampoLocal, paraCampoLocal } from "@/lib/contagem";
 import { EQUIPES, listaEquipes } from "@/lib/equipes";
+import { ROTULO_GENERO, type Genero } from "@/lib/genero";
 import { chaveArea } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type Ajustes, type TipoPublicacao } from "@/lib/types";
 import type { EnvioRetrospectiva } from "@/lib/notificacoes";
@@ -32,7 +33,7 @@ const DURACOES_MISSAO = [5, 10, 15, 30, 45, 60];
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
 type MensagemAdmin = { id: string; nome: string; copoId: string | null; mensagemId?: string | null; texto: string; criadoEm: string; foto?: string | null; tipoPublicacao?: TipoPublicacao | null };
-type PerfilAdmin = { id: string; nome: string; area: string };
+type PerfilAdmin = { id: string; nome: string; area: string; genero: Genero };
 type Estado = {
   ajustes: Ajustes;
   participantes: number;
@@ -255,6 +256,17 @@ export default function Admin() {
     });
   }
 
+  function definirGenero(perfil: PerfilAdmin, genero: Genero) {
+    if (perfil.genero === genero) return;
+    void executar(async () => {
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "definirGenero", id: perfil.id, genero });
+      setEstado((anterior) => anterior && {
+        ...anterior, ajustes, perfis: anterior.perfis.map((p) => p.id === perfil.id ? { ...p, genero } : p),
+      });
+      setMensagem({ texto: `${perfil.nome} agora conta no ${ROTULO_GENERO[genero].toLowerCase()}.` });
+    });
+  }
+
   function encerrarMissao() {
     void executar(async () => {
       const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "encerrarMissao" });
@@ -465,7 +477,7 @@ export default function Admin() {
             <CardHeader><h2 id="ajustes" className="text-lg font-semibold">Ajustes da festa</h2></CardHeader>
             <CardContent>
               <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-2" aria-busy={ocupado}>
-                <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Copo normal (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={MAX_COPO_PADRAO_ML} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+                <Field className="gap-2"><FieldLabel htmlFor="copo-ml">Copo (ml)</FieldLabel><Input id="copo-ml" value={copoMl} onChange={(e) => setCopoMl(e.target.value)} type="number" inputMode="decimal" min={1} max={MAX_COPO_PADRAO_ML} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Field className="gap-2"><FieldLabel htmlFor="estoque-litros">Estoque inicial (L)</FieldLabel><Input id="estoque-litros" value={estoque} onChange={(e) => setEstoque(e.target.value)} type="number" inputMode="decimal" min={0} max={100000} step="any" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Field className="gap-2"><FieldLabel htmlFor="inicio-contagem">Início da contagem</FieldLabel><Input id="inicio-contagem" value={inicioContagem} onChange={(e) => setInicioContagem(e.target.value)} type="datetime-local" required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
                 <Field className="gap-2"><FieldLabel htmlFor="fim-contagem">Fim esperado do estoque</FieldLabel><Input id="fim-contagem" value={fimContagem} onChange={(e) => setFimContagem(e.target.value)} type="datetime-local" min={inicioContagem || undefined} required className="h-12 bg-background px-3 text-base md:text-base" /></Field>
@@ -539,6 +551,7 @@ export default function Admin() {
             <summary ref={tituloPerfis} className="min-h-11 cursor-pointer rounded-sm py-2 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring">
               Perfis cadastrados ({num(estado.participantes)})
             </summary>
+            <p className="pb-1 text-sm text-muted-foreground">F/M define em qual grupo a pessoa conta no feminino × masculino. Começa por um palpite pelo nome; toque para corrigir.</p>
             {estado.perfis.length ? (
               <ul className="divide-y divide-border">
                 {[...estado.perfis].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((perfil) => (
@@ -546,6 +559,16 @@ export default function Admin() {
                     <div className="min-w-0 wrap-anywhere">
                       <p className="text-sm font-medium">{perfil.nome}</p>
                       <p className="text-xs text-muted-foreground">{perfil.area}</p>
+                    </div>
+                    <div role="group" aria-label={`Gênero de ${perfil.nome}`} className="ml-auto flex shrink-0 rounded-lg border border-border p-0.5">
+                      {(["F", "M"] as const).map((genero) => (
+                        <button key={genero} type="button" disabled={ocupado} aria-pressed={perfil.genero === genero}
+                          aria-label={`${ROTULO_GENERO[genero]}: ${perfil.nome}`}
+                          onClick={() => definirGenero(perfil, genero)}
+                          className="min-h-10 min-w-10 rounded-md px-2 text-xs font-semibold text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60">
+                          {genero}
+                        </button>
+                      ))}
                     </div>
                     <Button size="touch" type="button" variant="ghost" aria-label={`Excluir perfil de ${perfil.nome} (${perfil.area})`}
                       disabled={ocupado} className="size-11 shrink-0 px-0 text-error hover:text-error"
