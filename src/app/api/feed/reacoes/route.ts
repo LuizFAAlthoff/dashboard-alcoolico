@@ -17,7 +17,16 @@ async function _POST(req: Request) {
     return Response.json({ erro: "Reação inválida." }, { status: 400 });
   }
 
-  if (!(await db.existeAlvo(alvoTipo, alvoId))) {
+  if (emoji === "foto-capa") {
+    const copo = alvoTipo === "copo" ? await db.copoPorId(alvoId) : null;
+    const mensagem = alvoTipo === "mensagem" ? await db.mensagemPorId(alvoId) : null;
+    if (!copo && !mensagem) {
+      return Response.json({ erro: "Publicação não encontrada." }, { status: 404 });
+    }
+    if (!(copo?.foto && !copo.fotoOculta) && !(mensagem?.foto && !mensagem.copoId)) {
+      return Response.json({ erro: "Vote em uma publicação com foto." }, { status: 400 });
+    }
+  } else if (!(await db.existeAlvo(alvoTipo, alvoId))) {
     return Response.json({ erro: "Publicação não encontrada." }, { status: 404 });
   }
 

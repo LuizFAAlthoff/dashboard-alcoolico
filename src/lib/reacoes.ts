@@ -9,6 +9,7 @@ export const ROTULOS_REACAO: Record<TipoReacao, string> = {
   risada: "Kkkk",
   sino: "Mais uma!",
   amei: "Amei",
+  "foto-capa": "Foto de capa!",
 };
 
 export const EMOJIS_REACAO: readonly TipoReacao[] = Object.keys(ROTULOS_REACAO) as TipoReacao[];
@@ -27,5 +28,6 @@ export function contagensVazias(): Record<TipoReacao, number> {
     risada: 0,
     sino: 0,
     amei: 0,
+    "foto-capa": 0,
   };
 }

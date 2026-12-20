@@ -4,11 +4,13 @@ import { useId, useMemo, useSyncExternalStore } from "react";
 import { Area, AreaChart, AreaRevealShape, CartesianGrid, matchByDataKey, XAxis, YAxis, type AreaRevealShapeProps } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { hora, num } from "@/lib/cliente";
-import { INTERVALO_SERIE_MIN } from "@/lib/config";
+import { HORARIO_FESTA, INTERVALO_SERIE_MIN } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
 
 const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
 const acompanharHorario = matchByDataKey("t");
+const diaFesta = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, day: "2-digit", month: "2-digit" });
+const horaFesta = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
 
 const consultaMovimento = "(prefers-reduced-motion: reduce)";
 function assinarMovimento(aviso: () => void) {
@@ -80,16 +82,25 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
     const t = new Date(Date.parse(primeiro.t) - INTERVALO_SERIE_MIN * 60_000).toISOString();
     return [{ t, copos: 0, acumulado: 0, litros: 0 }, ...serie];
   }, [serie]);
+  const primeiro = pontos[0];
+  const ultimo = pontos.at(-1);
+  const variosDias = Boolean(primeiro && ultimo &&
+    diaFesta.format(Date.parse(primeiro.t)) !== diaFesta.format(Date.parse(ultimo.t)));
+  function rotulo(iso: string) {
+    if (!variosDias) return hora(iso);
+    const instante = Date.parse(iso);
+    return `${diaFesta.format(instante)} ${horaFesta.format(instante)}`;
+  }
   return (
     <ChartContainer
       config={configuracaoGrafico}
       className="aspect-auto h-(--altura-grafico) w-full rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring [&_.recharts-area-curve]:drop-shadow-[0_1px_2px_rgba(185,82,11,0.35)]"
     >
-      <AreaChart accessibilityLayer data={pontos} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+      <AreaChart accessibilityLayer data={pontos} margin={{ top: 10, right: variosDias ? 38 : 12, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis
           dataKey="t"
-          tickFormatter={hora}
+          tickFormatter={rotulo}
           tick={{ fill: "var(--muted-foreground)" }}
           tickLine={false}
           axisLine={false}
@@ -112,7 +123,7 @@ export default function GraficoConsumo({ serie }: { serie: Dashboard["serie"] })
         />
         <ChartTooltip
           isAnimationActive={false}
-          content={<ChartTooltipContent labelFormatter={(valor) => hora(String(valor))} />}
+          content={<ChartTooltipContent labelFormatter={(valor) => rotulo(String(valor))} />}
         />
         <Area
           type="monotone"

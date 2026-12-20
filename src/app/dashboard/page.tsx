@@ -250,7 +250,7 @@ export default function Painel() {
             <Metrica
               titulo="Ritmo atual"
               valor={num(dados.kpis.ritmoHora)}
-              unidade="copos/h"
+              unidade={dados.kpis.ritmoHora === 1 ? "copo/h" : "copos/h"}
               detalhe="última hora"
               icone={<IconeRitmo />}
             />
@@ -564,7 +564,7 @@ function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: st
 
 function IndicadoresMobile({ kpis }: { kpis: Dashboard["kpis"] }) {
   const indicadores = [
-    { titulo: "Ritmo atual", valor: num(kpis.ritmoHora), detalhe: "copos/h", icone: <IconeRitmo /> },
+    { titulo: "Ritmo atual", valor: num(kpis.ritmoHora), detalhe: kpis.ritmoHora === 1 ? "copo/h" : "copos/h", icone: <IconeRitmo /> },
     { titulo: "Média por bebedor", valor: num(kpis.mediaPorPessoa, 1), detalhe: "copos", icone: <IconeMedia /> },
     { titulo: "Participantes", valor: num(kpis.participantes), detalhe: "pessoas", icone: <IconeParticipantes /> },
   ];

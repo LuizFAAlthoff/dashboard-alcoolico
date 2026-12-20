@@ -106,6 +106,8 @@ export default function Inicio() {
   const real = dados?.kpis.estoqueRestanteL ?? 0;
   const esperado = litrosEsperados(total, ajustes?.inicioContagem ?? HORARIO_FESTA.inicio, ajustes?.fimContagem ?? HORARIO_FESTA.fim, instante);
   const progressoTempo = Math.min(1, Math.max(0, (instante - inicio) / (fim - inicio)));
+  const statusRelogio = instante < inicio ? "Começa em" : instante >= fim ? "Encerrada" : "Faltam";
+  const tempoRestante = instante >= fim ? null : duracao((instante < inicio ? inicio : fim) - instante);
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[1280px] flex-col gap-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:gap-6 lg:pt-5 lg:pb-8">
@@ -138,16 +140,12 @@ export default function Inicio() {
             total={total}
           />
 
-          <section aria-labelledby="relogio-titulo" className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-6">
+          <section aria-labelledby="relogio-titulo" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6">
             <div className="min-w-0 space-y-0.5 text-right">
-              <p id="relogio-titulo" className="font-display text-[clamp(0.9rem,4.6vw,1.125rem)] leading-6 font-bold tracking-tight whitespace-nowrap tabular-nums sm:text-2xl/8">
-                {instante < inicio
-                  ? `Começa em ${duracao(inicio - instante)}`
-                  : instante >= fim
-                    ? "Encerrada"
-                    : `Faltam ${duracao(fim - instante)}`}
+              <p id="relogio-titulo" className="font-display text-[clamp(0.9rem,4.6vw,1.125rem)] leading-tight font-bold tracking-tight tabular-nums sm:text-2xl/8">
+                {statusRelogio}{tempoRestante && <> <span className="block whitespace-nowrap sm:inline">{tempoRestante}</span></>}
               </p>
-              <p className="text-[clamp(0.68rem,3.3vw,0.75rem)] whitespace-nowrap text-muted-foreground tabular-nums sm:text-sm">
+              <p className="text-[clamp(0.68rem,3.3vw,0.75rem)] text-muted-foreground tabular-nums sm:text-sm">
                 {rotuloHora(inicio)} – {rotuloHora(fim)}
               </p>
             </div>
@@ -189,7 +187,7 @@ export default function Inicio() {
   );
 }
 
-const ROTULO = { real: "Consumo real", esperado: "Consumo esperado" } as const;
+const ROTULO = { real: "Chopp restante", esperado: "Estoque esperado" } as const;
 
 function PainelCopo({
   visao,

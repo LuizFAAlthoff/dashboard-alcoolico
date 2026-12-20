@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, CircleAlert, ImagePlus, MessageSquare, Send, X } from "lucide-react";
+import { ArrowUp, Camera, CircleAlert, ImagePlus, MessageSquare, Plus, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
@@ -22,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { comprimirFoto, ErroResposta, hora, idEnvio, lerResposta, lerToken, num, publicarMomento, useToken } from "@/lib/cliente";
 import { ARQUIVO_TESTES } from "@/lib/arquivo-testes";
-import { REACOES, ROTULOS_REACAO } from "@/lib/reacoes";
+import { contagensVazias, REACOES, ROTULOS_REACAO } from "@/lib/reacoes";
 import type { FeedDados, ItemFeed } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type AlvoReacao, type TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -467,7 +467,7 @@ function ArquivoTestes({ idsAoVivo }: { idsAoVivo: Set<string> }) {
         {itens.map((item) => (
           <li key={`arquivo-${item.id}`}>
             <CardItemFeed
-              item={item}
+              item={{ ...item, contagens: { ...contagensVazias(), ...item.contagens } }}
               fotoPrioritaria={false}
               podeInteragir={false}
               arquivado
@@ -532,6 +532,16 @@ function CardItemFeed({
     }
   }
 
+  const autor = (
+    <>
+      <AvatarPessoa foto={item.avatar} nome={item.nome} className="size-9" classNameIniciais="bg-secondary text-xs font-semibold text-foreground" />
+      <div className="min-w-0">
+        <p className="wrap-anywhere text-sm font-semibold leading-tight">{item.nome}</p>
+        <p className="wrap-anywhere text-xs text-muted-foreground">{item.area}</p>
+      </div>
+    </>
+  );
+
   return (
     <Card
       className={cn(
@@ -540,13 +550,13 @@ function CardItemFeed({
       )}
     >
       <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AvatarPessoa foto={item.avatar} nome={item.nome} className="size-9" classNameIniciais="bg-secondary text-xs font-semibold text-foreground" />
-          <div className="min-w-0">
-            <p className="wrap-anywhere text-sm font-semibold leading-tight">{item.nome}</p>
-            <p className="wrap-anywhere text-xs text-muted-foreground">{item.area}</p>
-          </div>
-        </div>
+        {item.temSelfies && !arquivado ? (
+          <Link href={`/linha-do-tempo#participante-${item.participanteId}`}
+            aria-label={`Ver selfies de ${item.nome}`}
+            className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+            {autor}
+          </Link>
+        ) : <div className="flex min-w-0 items-center gap-2.5">{autor}</div>}
 
         <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           <span
@@ -622,6 +632,7 @@ function CardItemFeed({
           <BarraReacoes
             alvoTipo={item.tipo}
             alvoId={item.id}
+            temFoto={Boolean(item.foto)}
             contagens={item.contagens}
             minhasReacoes={item.minhasReacoes}
             popId={popId}
@@ -716,6 +727,7 @@ function ReacoesArquivadas({ contagens }: { contagens: Record<TipoReacao, number
 function BarraReacoes({
   alvoTipo,
   alvoId,
+  temFoto,
   contagens,
   minhasReacoes,
   popId,
@@ -723,69 +735,86 @@ function BarraReacoes({
 }: {
   alvoTipo: AlvoReacao;
   alvoId: string;
+  temFoto: boolean;
   contagens: Record<TipoReacao, number>;
   minhasReacoes: TipoReacao[];
   popId: string | null;
   aoReagir: (alvoTipo: AlvoReacao, alvoId: string, emoji: TipoReacao) => Promise<void>;
 }) {
-  return (
-    <div role="group" aria-label="Reações" className="flex flex-wrap items-center gap-1 sm:gap-2">
-      {REACOES.map((r) => {
-        const qtd = contagens[r.tipo] ?? 0;
-        const ativo = minhasReacoes.includes(r.tipo);
-        const animando = popId === `${alvoTipo}:${alvoId}:${r.tipo}`;
-        return (
-          <button
-            key={r.tipo}
-            type="button"
-            title={r.label}
-            aria-pressed={ativo}
-            aria-label={`${r.label}: ${num(qtd)}`}
-            onClick={() => void aoReagir(alvoTipo, alvoId, r.tipo)}
+  const [aberto, setAberto] = useState(false);
+  const reacoes = temFoto ? REACOES : REACOES.filter(({ tipo }) => tipo !== "foto-capa");
+  function botaoReacao(r: (typeof REACOES)[number], noSeletor = false) {
+    const qtd = contagens[r.tipo] ?? 0;
+    const ativo = minhasReacoes.includes(r.tipo);
+    const animando = popId === `${alvoTipo}:${alvoId}:${r.tipo}`;
+    return (
+      <button
+        key={r.tipo}
+        type="button"
+        title={r.label}
+        aria-pressed={ativo}
+        aria-label={`${r.label}: ${num(qtd)}`}
+        onClick={() => {
+          if (noSeletor) setAberto(false);
+          void aoReagir(alvoTipo, alvoId, r.tipo);
+        }}
+        className={cn(
+          "group inline-flex min-h-11 items-center gap-1 rounded-full border px-1.5 py-1 text-[11px] font-medium whitespace-nowrap touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-10 sm:px-3 sm:text-xs",
+          noSeletor ? "justify-start px-2 text-xs" : qtd === 0 && "hidden lg:inline-flex",
+          ativo
+            ? "border-cerveja/85 bg-cerveja/16 text-primary ring-1 ring-inset ring-cerveja/45 forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
+            : qtd > 0
+              ? "border-foreground/[0.14] bg-foreground/[0.07] text-foreground hover:border-foreground/[0.24] hover:bg-foreground/[0.11]"
+              : "border-foreground/[0.06] bg-foreground/[0.03] text-muted-foreground hover:border-foreground/[0.14] hover:bg-foreground/[0.07] hover:text-foreground",
+        )}
+      >
+        <span
+          className={cn(
+            "inline-flex shrink-0 transition-opacity",
+            !ativo && qtd === 0 && "opacity-90 group-hover:opacity-100",
+            animando && "reacao-pop",
+          )}
+        >
+          <IconeReacao tipo={r.tipo} className="size-[18px] sm:size-[22px]" />
+        </span>
+        <span
+          className={cn(
+            ativo
+              ? "text-primary forced-colors:text-[HighlightText]"
+              : qtd > 0
+                ? "text-foreground"
+                : "text-muted-foreground group-hover:text-foreground",
+          )}
+        >
+          {r.label}
+        </span>
+        {qtd > 0 && (
+          <span
             className={cn(
-              "group inline-flex min-h-11 items-center gap-1 rounded-full border px-1.5 py-1 text-[11px] font-medium whitespace-nowrap touch-manipulation transition-[background-color,border-color,color,transform] duration-150 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-10 sm:px-3 sm:text-xs",
+              "rounded-full px-1 py-0.5 text-[11px] leading-none font-semibold tabular-nums sm:px-1.5",
               ativo
-                ? "border-cerveja/85 bg-cerveja/16 text-primary ring-1 ring-inset ring-cerveja/45 forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
-                : qtd > 0
-                  ? "border-foreground/[0.14] bg-foreground/[0.07] text-foreground hover:border-foreground/[0.24] hover:bg-foreground/[0.11]"
-                  : "border-foreground/[0.06] bg-foreground/[0.03] text-muted-foreground hover:border-foreground/[0.14] hover:bg-foreground/[0.07] hover:text-foreground",
+                ? "bg-cerveja/24 text-primary forced-colors:bg-transparent forced-colors:text-[HighlightText]"
+                : "bg-foreground/[0.08] text-foreground",
             )}
           >
-            <span
-              className={cn(
-                "inline-flex shrink-0 transition-opacity",
-                !ativo && qtd === 0 && "opacity-90 group-hover:opacity-100",
-                animando && "reacao-pop",
-              )}
-            >
-              <IconeReacao tipo={r.tipo} className="size-[18px] sm:size-[22px]" />
-            </span>
-            <span
-              className={cn(
-                ativo
-                  ? "text-primary forced-colors:text-[HighlightText]"
-                  : qtd > 0
-                    ? "text-foreground"
-                    : "text-muted-foreground group-hover:text-foreground",
-              )}
-            >
-              {r.label}
-            </span>
-            {qtd > 0 && (
-              <span
-                className={cn(
-                  "rounded-full px-1 py-0.5 text-[11px] leading-none font-semibold tabular-nums sm:px-1.5",
-                  ativo
-                    ? "bg-cerveja/24 text-primary forced-colors:bg-transparent forced-colors:text-[HighlightText]"
-                    : "bg-foreground/[0.08] text-foreground",
-                )}
-              >
-                {num(qtd)}
-              </span>
-            )}
-          </button>
-        );
-      })}
+            {num(qtd)}
+          </span>
+        )}
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-label="Reações" className="flex flex-wrap items-center gap-1 sm:gap-2">
+      {reacoes.map((r) => botaoReacao(r))}
+      <Dialog open={aberto} onOpenChange={setAberto}>
+        <DialogTrigger render={<Button type="button" size="touch" variant="outline" className="rounded-full px-3 lg:hidden" />}>
+          <Plus aria-hidden="true" /> Reagir
+        </DialogTrigger>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogTitle className="pr-8">Reagir à publicação</DialogTitle>
+          <div className="grid grid-cols-2 gap-2">{reacoes.map((r) => botaoReacao(r, true))}</div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

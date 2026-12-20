@@ -25,6 +25,48 @@ export const chaveNome = (nome: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+function agruparCopos(copos: Copo[]) {
+  const porPessoa = new Map<string, Copo[]>();
+  for (const c of copos) {
+    const lista = porPessoa.get(c.participanteId) ?? [];
+    lista.push(c);
+    porPessoa.set(c.participanteId, lista);
+  }
+  return porPessoa;
+}
+
+function montarRankingIndividual(participantes: Participante[], porPessoa: Map<string, Copo[]>, copoMl: number, agora: number, inicioJanela: number) {
+  return participantes
+    .map((p) => {
+      const meus = porPessoa.get(p.id) ?? [];
+      const ultimo = meus.at(-1);
+      const comFoto = meus.findLast((c) => c.foto && !c.fotoOculta);
+      const selfie = comFoto ? selfiePublica(comFoto) : null;
+      return {
+        id: p.id,
+        nome: p.nome,
+        area: p.area,
+        copos: meus.length,
+        litros: meus.reduce((total, copo) => total + (copo.volumeMl ?? copoMl), 0) / 1000,
+        ultimoCopo: ultimo?.criadoEm ?? null,
+        foto: fotoPerfilPublica(p, p.fotoPerfilCopoId ? meus.find((copo) => copo.id === p.fotoPerfilCopoId) : undefined) ?? selfie,
+        selfie,
+        naJanela: meus.filter((c) => Date.parse(c.criadoEm) >= inicioJanela && Date.parse(c.criadoEm) <= agora).length,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.copos - a.copos ||
+        b.litros - a.litros ||
+        (a.ultimoCopo ?? "").localeCompare(b.ultimoCopo ?? "") ||
+        a.nome.localeCompare(b.nome),
+    );
+}
+
+export function calcularRankingIndividual(participantes: Participante[], copos: Copo[], copoMl: number, agora = Date.now()) {
+  return montarRankingIndividual(participantes, agruparCopos(copos), copoMl, agora, agora - JANELA_RITMO_MIN * MIN);
+}
+
 export type Dashboard = ReturnType<typeof calcularDashboard>;
 
 export function calcularDashboard(
@@ -35,12 +77,7 @@ export function calcularDashboard(
 ) {
   const volumeMl = (c: Copo) => c.volumeMl ?? ajustes.copoMl;
   const somarVolume = (lista: Copo[]) => lista.reduce((total, c) => total + volumeMl(c), 0);
-  const porPessoa = new Map<string, Copo[]>();
-  for (const c of copos) {
-    const lista = porPessoa.get(c.participanteId) ?? [];
-    lista.push(c);
-    porPessoa.set(c.participanteId, lista);
-  }
+  const porPessoa = agruparCopos(copos);
   const pessoa = new Map(participantes.map((p) => [p.id, p]));
   const ts = (c: Copo) => new Date(c.criadoEm).getTime();
 
@@ -59,32 +96,7 @@ export function calcularDashboard(
       : null;
   const bebedores = porPessoa.size;
 
-  // ---- Ranking individual
-  const ranking = participantes
-    .map((p) => {
-      const meus = porPessoa.get(p.id) ?? [];
-      const ultimo = meus.at(-1);
-      const comFoto = meus.findLast((c) => c.foto && !c.fotoOculta);
-      const selfie = comFoto ? selfiePublica(comFoto) : null;
-      return {
-        id: p.id,
-        nome: p.nome,
-        area: p.area,
-        copos: meus.length,
-        litros: somarVolume(meus) / 1000,
-        ultimoCopo: ultimo?.criadoEm ?? null,
-        foto: fotoPerfilPublica(p, p.fotoPerfilCopoId ? meus.find((copo) => copo.id === p.fotoPerfilCopoId) : undefined) ?? selfie,
-        selfie,
-        naJanela: meus.filter((c) => ts(c) >= inicioJanela && ts(c) <= agora).length,
-      };
-    })
-    .sort(
-      (a, b) =>
-        b.copos - a.copos ||
-        // empate: quem chegou primeiro àquela contagem fica na frente
-        (a.ultimoCopo ?? "").localeCompare(b.ultimoCopo ?? "") ||
-        a.nome.localeCompare(b.nome),
-    );
+  const ranking = montarRankingIndividual(participantes, porPessoa, ajustes.copoMl, agora, inicioJanela);
 
   // ---- Por área (agrupa grafias diferentes: "TI", "ti", "T.I.")
   const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number; volumeMl: number }>();
@@ -229,6 +241,7 @@ export type ItemFeed =
       nome: string;
       area: string;
       avatar: string | null;
+      temSelfies?: boolean;
       n: number;
       foto: string | null;
       legenda: string | null;
@@ -244,6 +257,7 @@ export type ItemFeed =
       nome: string;
       area: string;
       avatar: string | null;
+      temSelfies?: boolean;
       texto: string;
       foto?: string | null;
       tipoPublicacao?: TipoPublicacao | null;
@@ -324,6 +338,7 @@ export function calcularFeed(
       nome: autor?.nome ?? "?",
       area: autor?.area ?? "",
       avatar: avatarDe(c.participanteId),
+      temSelfies: avatarPorPessoa.has(c.participanteId),
       n: ordem.get(c.id) ?? 1,
       foto: selfiePublica(c),
       legenda: c.legenda ?? null,
@@ -344,6 +359,7 @@ export function calcularFeed(
       nome: autor?.nome ?? "?",
       area: autor?.area ?? "",
       avatar: avatarDe(m.participanteId),
+      temSelfies: avatarPorPessoa.has(m.participanteId),
       texto: m.texto,
       foto: fotoUrl(m.foto ?? null),
       tipoPublicacao: m.tipoPublicacao ?? null,
@@ -354,13 +370,20 @@ export function calcularFeed(
   });
 
   const itens = [...itensCopos, ...itensMensagens]
-    .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm))
-    .slice(0, 60);
+    .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm));
+  let fotoDestaque: ItemFeed | null = null;
+  // A ordem cronológica prioriza a foto mais recente em caso de empate.
+  for (const item of itens) {
+    if (item.foto && item.contagens["foto-capa"] > (fotoDestaque?.contagens["foto-capa"] ?? 0)) {
+      fotoDestaque = item;
+    }
+  }
 
   return {
     agora: new Date(agora).toISOString(),
     totalFotos: copos.filter((c) => c.foto && !c.fotoOculta).length + mensagensLivres.filter((m) => m.foto).length,
     totalMensagens: mensagensLivres.filter((m) => !m.tipoPublicacao).length,
-    itens,
+    itens: itens.slice(0, 60),
+    fotoDestaque,
   };
 }

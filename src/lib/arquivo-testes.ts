@@ -1,8 +1,13 @@
 // Gerado por scripts/gerar-arquivo-testes.mjs a partir do backup do feed de produção
 // (testes feitos antes da festa). Não edite à mão: rode o script de novo.
 import type { ItemFeed } from "./stats";
+import type { TipoReacao } from "./types";
 
-export const ARQUIVO_TESTES: Extract<ItemFeed, { tipo: "copo" }>[] = [
+type CopoArquivado = Omit<Extract<ItemFeed, { tipo: "copo" }>, "contagens"> & {
+  contagens: Partial<Record<TipoReacao, number>>;
+};
+
+export const ARQUIVO_TESTES: CopoArquivado[] = [
   {
     "tipo": "copo",
     "id": "fb0e0d64769c01042483ae1b654331eb2187fce76d645f51a4eb9acc9c29889e",

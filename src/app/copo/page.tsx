@@ -340,6 +340,21 @@ export default function Copo() {
     );
   }
 
+  function editarLegenda() {
+    return (
+      <Dialog>
+        <DialogTrigger disabled={ocupado} render={<Button type="button" size="touch" variant="ghost" className="max-w-full px-2" />}>
+          <MessageSquarePlus aria-hidden="true" /> {legenda.trim() ? "Editar legenda" : "Adicionar legenda"}
+        </DialogTrigger>
+        <DialogContent closeLabel="Fechar legenda" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogTitle>Legenda do registro</DialogTitle>
+          {campoLegenda("legenda-mobile")}
+          <DialogClose render={<Button type="button" size="action" />}>Concluir</DialogClose>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[512px] flex-1 flex-col">
       <div className="flex flex-1 flex-col gap-3 pt-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:gap-4 lg:pt-8 lg:pb-8">
@@ -457,18 +472,7 @@ export default function Copo() {
                     ))}
                   </div>
                 </fieldset>}
-                <div className="lg:hidden">
-                  <Dialog>
-                    <DialogTrigger disabled={ocupado} render={<Button type="button" size="touch" variant="ghost" className="max-w-full px-2" />}>
-                      <MessageSquarePlus aria-hidden="true" /> {legenda.trim() ? "Editar legenda" : "Adicionar legenda"}
-                    </DialogTrigger>
-                    <DialogContent closeLabel="Fechar legenda" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-                      <DialogTitle>Legenda da foto</DialogTitle>
-                      {campoLegenda("legenda-mobile")}
-                      <DialogClose render={<Button type="button" size="action" />}>Concluir</DialogClose>
-                    </DialogContent>
-                  </Dialog>
-                </div>
+                <div className="lg:hidden">{editarLegenda()}</div>
                 <div className="hidden lg:block">{campoLegenda("legenda-desktop")}</div>
                 <div>
                   {contabiliza ? <BotaoChopp
@@ -508,13 +512,17 @@ export default function Copo() {
                   /> : <Button type="button" size="action" variant="outline" disabled={ocupado} onClick={() => camera.current?.click()}>
                     <Camera aria-hidden="true" /> Tirar selfie
                   </Button>}
-                  <Button type="button" size="action" variant="outline" disabled={ocupado} onClick={() => galeria.current?.click()}>
+                  <Button type="button" size="action" variant="outline" disabled={ocupado}
+                    className={contabiliza ? "justify-start" : undefined} onClick={() => galeria.current?.click()}>
                     <ImagePlus aria-hidden="true" /> Anexar imagem
                   </Button>
                   {!contabiliza && tipoRegistro !== "foto" && (
-                    <Button type="button" size="action" disabled={ocupado} onClick={registrar}>
-                      {estado === "enviando" ? <><Spinner aria-hidden="true" /> Publicando…</> : "Publicar sem foto"}
-                    </Button>
+                    <>
+                      {editarLegenda()}
+                      <Button type="button" size="action" disabled={ocupado} onClick={registrar}>
+                        {estado === "enviando" ? <><Spinner aria-hidden="true" /> Publicando…</> : "Publicar sem foto"}
+                      </Button>
+                    </>
                   )}
                   {avisoEspera}
                 </div>

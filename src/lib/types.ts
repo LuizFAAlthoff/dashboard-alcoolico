@@ -41,7 +41,7 @@ export type Ajustes = {
   encerradaEm?: string;
 };
 
-export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino" | "amei";
+export type TipoReacao = "saude" | "gelada" | "fogo" | "coroa" | "risada" | "sino" | "amei" | "foto-capa";
 
 export type AlvoReacao = "copo" | "mensagem";
 

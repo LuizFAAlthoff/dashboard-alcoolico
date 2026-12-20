@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { sendNotification } from "web-push";
 import { RESERVA_LITROS } from "./config";
 import { db } from "./db";
+import { calcularRankingIndividual } from "./stats";
 import type { Ajustes, Copo, InscricaoPush, Participante } from "./types";
 
 export function configuracaoPush() {
@@ -82,28 +83,14 @@ function primeiroNome(nome: string) {
   return nome.trim().split(/\s+/)[0] || nome;
 }
 
-/** Mesma ordem do ranking do painel: mais copos; no empate, quem chegou primeiro ao total. */
-function ordemRanking(participantes: Participante[], copos: Copo[]) {
-  const totais = new Map<string, { copos: number; ultimo: string }>();
-  for (const c of copos) {
-    const atual = totais.get(c.participanteId);
-    totais.set(c.participanteId, {
-      copos: (atual?.copos ?? 0) + 1,
-      ultimo: !atual || c.criadoEm > atual.ultimo ? c.criadoEm : atual.ultimo,
-    });
-  }
-  return participantes
-    .flatMap((p) => {
-      const total = totais.get(p.id);
-      return total ? [{ id: p.id, nome: p.nome, ...total }] : [];
-    })
-    .sort((a, b) => b.copos - a.copos || a.ultimo.localeCompare(b.ultimo) || a.nome.localeCompare(b.nome));
+function ordemRanking(participantes: Participante[], copos: Copo[], copoMl: number) {
+  return calcularRankingIndividual(participantes, copos, copoMl).filter((pessoa) => pessoa.copos > 0);
 }
 
 /** Quem estava à frente de `autor` antes do copo `copoId` e ficou atrás depois. */
-function ultrapassados(participantes: Participante[], copos: Copo[], autor: string, copoId: string) {
-  const antes = ordemRanking(participantes, copos.filter((c) => c.id !== copoId)).map((r) => r.id);
-  const depois = ordemRanking(participantes, copos).map((r) => r.id);
+function ultrapassados(participantes: Participante[], copos: Copo[], copoMl: number, autor: string, copoId: string) {
+  const antes = ordemRanking(participantes, copos.filter((c) => c.id !== copoId), copoMl).map((r) => r.id);
+  const depois = ordemRanking(participantes, copos, copoMl).map((r) => r.id);
   const posAntes = antes.indexOf(autor);
   const frente = new Set(posAntes === -1 ? antes : antes.slice(0, posAntes));
   const posDepois = depois.indexOf(autor);
@@ -128,7 +115,7 @@ export function agendarNotificacao(evento?: EventoPush, verificarLider = false, 
       verificarLider ? db.registrarLiderPush() : false,
     ]);
     if (inscricoes.length === 0) return;
-    const dados = copo || mudouLider ? await db.tudo() : null;
+    const [dados, ajustes] = copo || mudouLider ? await Promise.all([db.tudo(), db.ajustes()]) : [null, null];
 
     const aviso: Aviso | null = evento ? {
       titulo: tituloEvento[evento.tipo],
@@ -138,9 +125,9 @@ export function agendarNotificacao(evento?: EventoPush, verificarLider = false, 
     } : null;
 
     const nomes = new Map(dados?.participantes.map((p) => [p.id, p.nome]));
-    const lider = mudouLider && dados ? ordemRanking(dados.participantes, dados.copos)[0] : undefined;
-    const passados = copo && dados
-      ? new Map(ultrapassados(dados.participantes, dados.copos, copo.participanteId, copo.id).map((u) => [u.id, u.posicao]))
+    const lider = mudouLider && dados && ajustes ? ordemRanking(dados.participantes, dados.copos, ajustes.copoMl)[0] : undefined;
+    const passados = copo && dados && ajustes
+      ? new Map(ultrapassados(dados.participantes, dados.copos, ajustes.copoMl, copo.participanteId, copo.id).map((u) => [u.id, u.posicao]))
       : new Map<string, number>();
     const autorCopo = copo ? primeiroNome(nomes.get(copo.participanteId) ?? "Alguém") : "";
 

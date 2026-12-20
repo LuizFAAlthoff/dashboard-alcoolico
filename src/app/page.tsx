@@ -82,8 +82,9 @@ function CadastroConteudo() {
   }, []);
 
   const areaDigitada = area;
+  const nomeValido = nome.trim().length >= 2;
 
-  const erroNome = validar && nome.trim().length < 2;
+  const erroNome = (validar || nome.length > 0) && !nomeValido;
   const erroArea = validar && !areaDigitada;
 
   async function enviarCadastro() {
@@ -141,15 +142,14 @@ function CadastroConteudo() {
 
   return (
     <>
-    <main inert={cameraAberta} className="mx-auto flex w-full max-w-[512px] flex-1 flex-col px-4 pt-5 pb-8 sm:pt-10">
-      <header className="flex items-center gap-2.5 border-b border-border pb-3">
-        <LogoChoppBi className="size-9 shrink-0" />
-        <span className="text-base font-bold tracking-tight">CHOPP BI</span>
+    <main inert={cameraAberta} className="mx-auto flex w-full max-w-[480px] flex-1 flex-col px-4 pt-4 pb-6 sm:px-6 sm:pt-10">
+      <header className="flex items-center gap-2">
+        <LogoChoppBi className="size-8 shrink-0" />
+        <span className="text-sm font-bold tracking-tight">CHOPP BI</span>
       </header>
 
-      <div className="mt-5 space-y-1">
+      <div className="mt-2">
         <h1 className="text-[28px]/[34px] font-[650] tracking-tight">{encerrada ? "Retrospectiva da festa" : "Entrar na festa"}</h1>
-        {!encerrada && <p className="text-muted-foreground">Use seu nome e equipe. Seu acesso fica salvo neste aparelho.</p>}
       </div>
 
       {token === undefined || (token && !verificado) ? (
@@ -165,7 +165,7 @@ function CadastroConteudo() {
           <AlertDescription>Abra o link enviado pela organização ou escaneie o QR Code no telão.</AlertDescription>
         </Alert>
       ) : (
-        <form onSubmit={enviar} noValidate className="mt-5 space-y-3" aria-busy={enviando}>
+        <form onSubmit={enviar} noValidate className="mt-3 space-y-2.5" aria-busy={enviando}>
           {cadastroInvalido && (
             <Alert className="rounded-lg p-3">
               <CircleAlert />
@@ -173,8 +173,8 @@ function CadastroConteudo() {
             </Alert>
           )}
 
-          <div className="space-y-4">
-            <Field data-invalid={erroNome} className="gap-2">
+          <div className="space-y-2.5">
+            <Field data-invalid={erroNome} className="gap-1.5">
               <FieldLabel htmlFor="nome">Seu nome</FieldLabel>
               <Input
                 id="nome"
@@ -185,66 +185,69 @@ function CadastroConteudo() {
                 required
                 aria-invalid={erroNome || undefined}
                 aria-describedby={erroNome ? "nome-erro" : undefined}
-                placeholder="Como o pessoal te chama"
-                className="h-12 bg-card px-3 text-base md:text-base"
+                placeholder="Nome ou apelido"
+                className="h-11 bg-card px-3 text-base md:text-base"
               />
               {erroNome && <FieldError id="nome-erro" className="text-error">Informe pelo menos 2 caracteres.</FieldError>}
             </Field>
 
-            <Field data-invalid={erroArea} className="gap-2">
+            <Field data-invalid={erroArea} className="gap-1.5">
               <FieldLabel htmlFor="area">Área ou time</FieldLabel>
-              <SeletorEquipe id="area" valor={area} aoMudar={setArea} invalido={erroArea} descricao={erroArea ? "area-erro" : undefined} />
+              <SeletorEquipe id="area" valor={area} aoMudar={setArea} invalido={erroArea} descricao={erroArea ? "area-erro" : undefined} className="h-11" />
               {erroArea && (
                 <FieldError id="area-erro" className="text-error">Escolha sua equipe.</FieldError>
               )}
             </Field>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setCameraAberta(true)}
-            className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none hover:border-cerveja focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-dashed border-cerveja bg-areia text-tinta">
-              {fotoPerfil ? (
-                // Prévia local (blob:), o next/image não se aplica.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={fotoPerfil.previa} alt="" className="size-full object-cover" />
-              ) : (
-                <Camera className="size-6" aria-hidden="true" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1 space-y-0.5">
-              <span className="block text-sm font-semibold">
-                Foto do perfil <span className="font-normal text-muted-foreground">(opcional)</span>
-              </span>
-              <span className="block text-sm leading-5 text-muted-foreground">Vira o seu ícone no ranking e no feed.</span>
-              <span className="block text-sm font-semibold text-primary">{fotoPerfil ? "Trocar foto" : "Tirar foto"}</span>
-            </span>
-          </button>
-
-          <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-3 focus-within:border-ring">
-            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 shrink-0 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="aceite-aviso" />
-            <span className="space-y-1">
-              <span id="aceite-titulo" className="block text-sm font-semibold">Aceito os combinados da festa</span>
-              <span id="aceite-aviso" className="block space-y-2 text-sm leading-5 text-muted-foreground">
-                <span className="block">Autorizo a exibição do meu nome e das minhas selfies no painel, no feed e na linha do tempo. Autorizo também o compartilhamento das minhas fotos nos grupos da empresa em um especial sobre a confraternização.</span>
-                <span className="block">Se eu beber, me comprometo a beber com moderação. Sei que o ranking é uma brincadeira e que o importante é se divertir.</span>
-                <span className="block">Os registros da festa serão apagados do app após o evento.</span>
-              </span>
-            </span>
-          </label>
+          <div className="rounded-xl border border-border bg-card px-3 py-2.5 focus-within:border-ring">
+            <label htmlFor="aceite" className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+              <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="size-5 shrink-0 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="aceite-aviso" />
+              <span id="aceite-titulo">Aceito os combinados da festa</span>
+            </label>
+            <div id="aceite-aviso" className="mt-1.5 space-y-1 text-sm leading-snug text-muted-foreground">
+              <p>Autorizo a exibição do meu nome e das minhas selfies no app e o uso das minhas fotos no especial da festa nos grupos da empresa.</p>
+              <p>Se eu beber, vai ser com moderação. O ranking é só uma brincadeira.</p>
+              <p>Depois da festa, os registros serão apagados do app.</p>
+            </div>
+          </div>
 
           {erro && <Alert variant="destructive" className="p-3"><CircleAlert /><AlertDescription>{erro}</AlertDescription></Alert>}
 
-          <Button type="submit" size="action" disabled={enviando || !aceito} className="w-full">
-            {enviando ? <><Spinner aria-hidden="true" /> Registrando…</> : <>Registrar <ArrowRight className="size-5" aria-hidden="true" /></>}
+          <Button type="submit" size="action" disabled={enviando || !aceito || !nomeValido || !areaDigitada} className="w-full">
+            {enviando ? <><Spinner aria-hidden="true" /> Entrando…</> : <>Entrar <ArrowRight className="size-5" aria-hidden="true" /></>}
           </Button>
+
+          <div className="flex flex-wrap items-center gap-x-2">
+            <button
+              type="button"
+              onClick={() => setCameraAberta(true)}
+              className="flex min-h-11 w-fit items-center gap-2 rounded-lg pr-2 text-left text-sm font-semibold text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-card">
+                {fotoPerfil ? (
+                  // Prévia local (blob:), o next/image não se aplica.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={fotoPerfil.previa} alt="" className="size-full object-cover" />
+                ) : (
+                  <Camera className="size-4" aria-hidden="true" />
+                )}
+              </span>
+              {fotoPerfil ? "Trocar foto de perfil" : <>Adicionar foto de perfil <span className="font-normal text-muted-foreground">(opcional)</span></>}
+            </button>
+            {fotoPerfil && (
+              <Button type="button" size="touch" variant="ghost" className="px-2" onClick={() => {
+                URL.revokeObjectURL(fotoPerfil.previa);
+                setFotoPerfil(null);
+              }}>
+                Remover foto
+              </Button>
+            )}
+          </div>
         </form>
       )}
 
-      <footer className="mt-6 space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
-        <p>Beba com moderação. Se for dirigir, chame um carro.</p>
+      <footer className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
         <Creditos />
         <Link href="/admin" className="inline-flex min-h-11 items-center underline underline-offset-4">Acesso da organização</Link>
       </footer>

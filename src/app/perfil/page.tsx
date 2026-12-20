@@ -21,6 +21,7 @@ import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
+import { useInstalacao } from "@/lib/instalacao-app";
 import type { Participante, SelfiePerfil } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +41,7 @@ type Eu = {
 export default function PerfilPage() {
   const router = useRouter();
   const token = useToken();
+  const instalacao = useInstalacao();
   const [eu, setEu] = useState<Eu | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
@@ -257,7 +259,7 @@ export default function PerfilPage() {
                   </div>
                   {perfilSalvo && <p role="status" className="text-sm text-success">Perfil atualizado.</p>}
                   <InstalarChopp />
-                  {token && <PreferenciaNotificacoes key={token} token={token} />}
+                  {token && instalacao !== "ios" && <PreferenciaNotificacoes key={token} token={token} />}
                 </CardContent>
               </Card>
 
