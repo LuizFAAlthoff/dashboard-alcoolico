@@ -6,7 +6,7 @@ import { equipeOficial } from "@/lib/equipes";
 async function _POST(req: Request) {
   const body = await req.json().catch(() => null);
   const nome = limparTexto(body?.nome, 40);
-  const area = equipeOficial(limparTexto(body?.area, 40));
+  const area = equipeOficial(limparTexto(body?.area, 40), (await db.ajustes()).equipesExtras);
 
   if (nome.length < 2) return Response.json({ erro: "Informe seu nome." }, { status: 400 });
   if (!area) return Response.json({ erro: "Escolha sua equipe na lista." }, { status: 400 });

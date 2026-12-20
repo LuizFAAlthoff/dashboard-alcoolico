@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, Pencil, RefreshCw, Trash2, Zap } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, Pencil, Plus, RefreshCw, Trash2, Users, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -16,6 +16,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
 import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/lib/config";
 import { deCampoLocal, paraCampoLocal } from "@/lib/contagem";
+import { EQUIPES, listaEquipes } from "@/lib/equipes";
+import { chaveArea } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type Ajustes, type TipoPublicacao } from "@/lib/types";
 import type { EnvioRetrospectiva } from "@/lib/notificacoes";
 import { cn } from "@/lib/utils";
@@ -107,6 +109,7 @@ export default function Admin() {
   const [confirmacao, setConfirmacao] = useState("");
   const [textoMissao, setTextoMissao] = useState(MISSOES_PRONTAS[0]);
   const [minutosMissao, setMinutosMissao] = useState(15);
+  const [novoTime, setNovoTime] = useState("");
   const [relogio, setRelogio] = useState(0);
   const operacao = useRef(false);
   const gatilho = useRef<HTMLButtonElement | null>(null);
@@ -230,6 +233,25 @@ export default function Admin() {
       const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "missao", texto: textoMissao, minutos: minutosMissao });
       setEstado((anterior) => anterior && { ...anterior, ajustes });
       setMensagem({ texto: `Missão lançada por ${minutosMissao} min.` });
+    });
+  }
+
+  function criarTime(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const nome = novoTime.replace(/\s+/g, " ").trim();
+    void executar(async () => {
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "criarEquipe", nome });
+      setEstado((anterior) => anterior && { ...anterior, ajustes });
+      setNovoTime("");
+      setMensagem({ texto: `Time "${nome}" criado. Ele já aparece no cadastro e no perfil.` });
+    });
+  }
+
+  function removerTime(nome: string) {
+    void executar(async () => {
+      const { ajustes } = await chamar<{ ajustes: Ajustes }>({ acao: "removerEquipe", nome });
+      setEstado((anterior) => anterior && { ...anterior, ajustes });
+      setMensagem({ texto: `Time "${nome}" removido.` });
     });
   }
 
@@ -435,6 +457,9 @@ export default function Admin() {
           </CardContent>
         </Card>
       )}
+      {!estado.ajustes.encerradaEm && (
+        <CardTimes estado={estado} ocupado={ocupado} novoTime={novoTime} setNovoTime={setNovoTime} criar={criarTime} remover={removerTime} />
+      )}
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)] lg:grid-rows-[auto_1fr]">
           <Card className="border border-border ring-0" role="region" aria-labelledby="ajustes">
             <CardHeader><h2 id="ajustes" className="text-lg font-semibold">Ajustes da festa</h2></CardHeader>
@@ -612,5 +637,59 @@ export default function Admin() {
         </AlertDialogContent>
       </AlertDialog>
     </main>
+  );
+}
+
+const FIXAS = new Set<string>(EQUIPES);
+
+/** Times do cadastro: os fixos e os criados aqui (só dá para remover um time criado e vazio). */
+function CardTimes({ estado, ocupado, novoTime, setNovoTime, criar, remover }: {
+  estado: Estado;
+  ocupado: boolean;
+  novoTime: string;
+  setNovoTime: (valor: string) => void;
+  criar: (evento: React.FormEvent<HTMLFormElement>) => void;
+  remover: (nome: string) => void;
+}) {
+  const extras = estado.ajustes.equipesExtras ?? [];
+  const pessoas = (time: string) => estado.perfis.filter((p) => chaveArea(p.area) === chaveArea(time)).length;
+  const nome = novoTime.replace(/\s+/g, " ").trim();
+  return (
+    <Card className="border border-border ring-0" role="region" aria-labelledby="times-admin">
+      <CardHeader>
+        <h2 id="times-admin" className="flex items-center gap-2 text-lg font-semibold"><Users className="size-5 text-primary" aria-hidden="true" /> Times</h2>
+        <p className="text-sm text-muted-foreground">Crie um time e ele aparece na hora na lista do cadastro e do &quot;Editar perfil&quot;.</p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <form onSubmit={criar} className="flex flex-wrap items-end gap-2" aria-busy={ocupado}>
+          <Field className="min-w-48 flex-1 gap-2"><FieldLabel htmlFor="novo-time">Nome do time</FieldLabel>
+            <Input id="novo-time" value={novoTime} onChange={(e) => setNovoTime(e.target.value)} maxLength={40} minLength={2} required
+              placeholder="Ex.: Marketing" className="h-12 bg-background px-3 text-base md:text-base" /></Field>
+          <Button size="touch" type="submit" disabled={ocupado || nome.length < 2}>
+            <Plus className="size-4" aria-hidden="true" /> Criar time
+          </Button>
+        </form>
+        <ul aria-label="Times do cadastro" className="flex flex-wrap gap-2">
+          {listaEquipes(extras).map((time) => {
+            const criado = !FIXAS.has(time);
+            const total = pessoas(time);
+            return (
+              <li key={time} className={cn("flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm",
+                criado ? "border-cerveja/60 bg-cerveja/10" : "border-border bg-background")}>
+                <span className="font-medium">{time}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{num(total)}</span>
+                {criado && total === 0 && (
+                  <button type="button" disabled={ocupado} onClick={() => remover(time)} aria-label={`Remover o time ${time}`}
+                    className="-mr-1.5 grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50">
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="text-xs text-muted-foreground">O número é quantas pessoas estão em cada time. Só dá para remover um time criado aqui e sem ninguém.</p>
+      </CardContent>
+    </Card>
   );
 }

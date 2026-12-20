@@ -1,8 +1,9 @@
 import { chaveArea } from "./stats";
 
 /**
- * Equipes aceitas no cadastro e na edição de perfil. A lista é fechada para que
- * a mesma equipe não apareça com grafias diferentes no ranking por área.
+ * Equipes fixas do cadastro e da edição de perfil. A lista é fechada para que a
+ * mesma equipe não apareça com grafias diferentes no ranking por área; a
+ * organização pode criar outras pelo /admin (ficam em `ajustes.equipesExtras`).
  */
 export const EQUIPES = [
   "3 Lírios",
@@ -17,12 +18,24 @@ export const EQUIPES = [
   "Outro",
 ] as const;
 
-export type Equipe = (typeof EQUIPES)[number];
+export const MAX_EQUIPES_EXTRAS = 30;
 
-const PORCHAVE = new Map<string, Equipe>(EQUIPES.map((e) => [chaveArea(e), e]));
+/** Fixas + criadas pela organização, em ordem alfabética, com "Outro" sempre no fim. */
+export function listaEquipes(extras: readonly string[] = []): string[] {
+  const nomes = [...EQUIPES.filter((e) => e !== "Outro"), ...extras];
+  return [...nomes.sort((a, b) => a.localeCompare(b, "pt-BR")), "Outro"];
+}
 
 /** Devolve o nome oficial da equipe (ignorando acentos e maiúsculas) ou null se não estiver na lista. */
-export function equipeOficial(valor: unknown): Equipe | null {
+export function equipeOficial(valor: unknown, extras: readonly string[] = []): string | null {
   if (typeof valor !== "string") return null;
-  return PORCHAVE.get(chaveArea(valor)) ?? null;
+  const chave = chaveArea(valor);
+  return (chave && listaEquipes(extras).find((e) => chaveArea(e) === chave)) || null;
+}
+
+/** Nome de uma equipe nova: espaços normalizados, de 2 a 40 caracteres. */
+export function nomeEquipeNova(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const nome = valor.replace(/\s+/g, " ").trim();
+  return nome.length >= 2 && nome.length <= 40 ? nome : null;
 }

@@ -1569,3 +1569,39 @@ test("participante exclui a própria selfie, recado e comentário, sem mexer no 
   const perfil = await (await request.get("/api/eu", { headers: { "x-token": eu } })).json();
   expect(perfil).toMatchObject({ copos: 1, fotos: [] });
 });
+
+test("admin cria times que aparecem no cadastro e só remove time vazio", async ({ page, request }) => {
+  const acao = (data: object) => request.post("/api/admin", { headers: admin, data });
+  // Os times criados ficam nos ajustes (não somem com "apagar tudo"): limpa o que sobrou de outra execução.
+  await acao({ acao: "removerEquipe", nome: "Marketing Digital" });
+  expect((await acao({ acao: "criarEquipe", nome: "  Marketing   Digital " })).ok()).toBeTruthy();
+  expect((await acao({ acao: "criarEquipe", nome: "marketing digital" })).status()).toBe(409);
+  expect((await acao({ acao: "criarEquipe", nome: "tecnologia" })).status()).toBe(409);
+  expect((await acao({ acao: "criarEquipe", nome: "x" })).status()).toBe(400);
+  expect((await acao({ acao: "removerEquipe", nome: "Vendas" })).status()).toBe(400);
+  expect((await request.post("/api/admin", { data: { acao: "criarEquipe", nome: "Sem acesso" } })).status()).toBe(401);
+
+  await request.get(convite);
+  const areas = await (await request.get("/api/areas")).json();
+  expect(areas).toContain("Marketing Digital");
+  expect(areas.at(-1)).toBe("Outro");
+
+  // Cadastro pela tela, escolhendo o time novo.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(convite);
+  await page.getByRole("textbox", { name: "Seu nome", exact: true }).fill("Mia Marketing");
+  await page.getByRole("combobox", { name: "Área ou time" }).click();
+  await page.getByRole("option", { name: "Marketing Digital" }).click();
+  await page.getByRole("checkbox", { name: aceiteCadastro }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).toHaveURL(/\/copo$/);
+  const painel = await (await request.get("/api/dashboard")).json();
+  expect(painel.ranking.find((p: { nome: string }) => p.nome === "Mia Marketing").area).toBe("Marketing Digital");
+
+  // Com alguém dentro, o time não sai; um time vazio sai.
+  expect((await acao({ acao: "removerEquipe", nome: "Marketing Digital" })).status()).toBe(409);
+  expect((await acao({ acao: "criarEquipe", nome: "Jurídico" })).ok()).toBeTruthy();
+  const removido = await acao({ acao: "removerEquipe", nome: "juridico" });
+  expect(removido.ok()).toBeTruthy();
+  expect((await removido.json()).ajustes.equipesExtras).toEqual(["Marketing Digital"]);
+});

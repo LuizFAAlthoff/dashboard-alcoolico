@@ -2,7 +2,6 @@
 
 import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
-import { EQUIPES } from "@/lib/equipes";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -14,10 +13,12 @@ type Props = {
   invalido?: boolean;
   descricao?: string;
   className?: string;
+  /** Lista de equipes (fixas + criadas no /admin); vem de `useEquipes()`. */
+  equipes: readonly string[];
 };
 
-/** Lista fechada de equipes: a pessoa escolhe, não digita. A lista abre com a mesma largura do campo. */
-export function SeletorEquipe({ id, valor, aoMudar, name, disabled, invalido, descricao, className }: Props) {
+/** Lista fechada de equipes (a organização cria novas no /admin): a pessoa escolhe, não digita. A lista abre com a mesma largura do campo. */
+export function SeletorEquipe({ id, valor, aoMudar, name, disabled, invalido, descricao, className, equipes }: Props) {
   return (
     <Select.Root<string>
       value={valor || null}
@@ -52,7 +53,7 @@ export function SeletorEquipe({ id, valor, aoMudar, name, disabled, invalido, de
             )}
           >
             <Select.List className="max-h-[min(22rem,var(--available-height))] scroll-py-1 overflow-y-auto overscroll-contain p-1">
-              {EQUIPES.map((equipe) => (
+              {equipes.map((equipe) => (
                 <Select.Item
                   key={equipe}
                   value={equipe}

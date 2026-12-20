@@ -75,7 +75,7 @@ async function _PATCH(req: Request) {
 
   const form = await req.formData().catch(() => null);
   const nome = limparTexto(form?.get("nome"), 40);
-  const area = equipeOficial(limparTexto(form?.get("area"), 40));
+  const area = equipeOficial(limparTexto(form?.get("area"), 40), (await db.ajustes()).equipesExtras);
   if (nome.length < 2) return Response.json({ erro: "Informe seu nome." }, { status: 400 });
   if (!area) return Response.json({ erro: "Escolha sua equipe na lista." }, { status: 400 });
 

@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { SeletorEquipe } from "@/components/SeletorEquipe";
 import { comprimirFoto, hora } from "@/lib/cliente";
-import { equipeOficial } from "@/lib/equipes";
+import { equipeNaLista, useEquipes } from "@/lib/useEquipes";
 import { miniaturaFoto } from "@/lib/miniaturas";
 import type { Participante, SelfiePerfil } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,8 +39,10 @@ export function EditarPerfil({
   const [foto, setFoto] = useState<EdicaoFoto | null>(null);
   const [estado, setEstado] = useState<"pronto" | "processando" | "salvando">("pronto");
   const [erro, setErro] = useState("");
-  // Perfis antigos podem ter uma equipe fora da lista: nesse caso o campo começa vazio e a pessoa escolhe de novo.
-  const [equipe, setEquipe] = useState<string>(equipeOficial(perfil.area) ?? "");
+  const equipes = useEquipes();
+  const [escolhida, setEquipe] = useState<string>(perfil.area);
+  // Perfis antigos podem ter uma equipe fora da lista: nesse caso o campo fica vazio e a pessoa escolhe de novo.
+  const equipe = equipeNaLista(escolhida, equipes);
   const ocupado = estado !== "pronto";
   const selfieSelecionada = foto?.tipo === "selfie" ? foto.selfie : null;
   const idSelecionado = foto ? selfieSelecionada?.copoId : perfil.fotoPerfilCopoId;
@@ -57,7 +59,7 @@ export function EditarPerfil({
     setErro("");
     setFoto(null);
     setGaleriaAberta(false);
-    setEquipe(equipeOficial(perfil.area) ?? "");
+    setEquipe(perfil.area);
     setAberto(abrir);
   }
 
@@ -171,7 +173,7 @@ export function EditarPerfil({
           </div>
           <div className="space-y-2">
             <Label htmlFor="perfil-equipe">Equipe ou área</Label>
-            <SeletorEquipe id="perfil-equipe" valor={equipe} aoMudar={setEquipe} disabled={ocupado} descricao="perfil-equipe-ajuda" className="h-11" />
+            <SeletorEquipe id="perfil-equipe" equipes={equipes} valor={equipe} aoMudar={setEquipe} disabled={ocupado} descricao="perfil-equipe-ajuda" className="h-11" />
             <p id="perfil-equipe-ajuda" className="text-xs text-muted-foreground">Seus copos contam para a equipe selecionada.</p>
           </div>
           {erro && <Alert variant="destructive"><AlertDescription>{erro}</AlertDescription></Alert>}

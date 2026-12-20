@@ -4,6 +4,8 @@ import { caminhoCompartilhamento, caminhoConvite, chaveEvento } from "@/lib/aces
 import { comErros, limparTexto } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
+import { equipeOficial, MAX_EQUIPES_EXTRAS, nomeEquipeNova } from "@/lib/equipes";
+import { chaveArea } from "@/lib/stats";
 import { apagarFotos, fotoUrl } from "@/lib/fotos";
 import { agendarNotificacao, avisarMissao, avisarRetrospectiva } from "@/lib/notificacoes";
 
@@ -92,6 +94,25 @@ async function _POST(req: Request) {
       const ajustes = await db.salvarAjustes({ missao });
       avisarMissao(texto, missao.inicio);
       return Response.json({ ajustes });
+    }
+    case "criarEquipe": {
+      const nome = nomeEquipeNova(body.nome);
+      if (!nome) return Response.json({ erro: "O nome do time precisa ter de 2 a 40 caracteres." }, { status: 400 });
+      const extras = (await db.ajustes()).equipesExtras ?? [];
+      const existente = equipeOficial(nome, extras);
+      if (existente) return Response.json({ erro: `O time "${existente}" já existe.` }, { status: 409 });
+      if (extras.length >= MAX_EQUIPES_EXTRAS) return Response.json({ erro: `Limite de ${MAX_EQUIPES_EXTRAS} times criados.` }, { status: 400 });
+      return Response.json({ ajustes: await db.salvarAjustes({ equipesExtras: [...extras, nome] }) });
+    }
+    case "removerEquipe": {
+      const extras = (await db.ajustes()).equipesExtras ?? [];
+      const nome = equipeOficial(body.nome, extras);
+      if (!nome || !extras.includes(nome)) return Response.json({ erro: "Só dá para remover times criados aqui." }, { status: 400 });
+      const membros = (await db.tudo()).participantes.filter((p) => chaveArea(p.area) === chaveArea(nome)).length;
+      if (membros) {
+        return Response.json({ erro: `${nome} tem ${membros} ${membros === 1 ? "pessoa" : "pessoas"}. Só dá para remover um time vazio.` }, { status: 409 });
+      }
+      return Response.json({ ajustes: await db.salvarAjustes({ equipesExtras: extras.filter((e) => e !== nome) }) });
     }
     case "encerrarMissao":
       return Response.json({ ajustes: await db.salvarAjustes({ missao: null }) });
