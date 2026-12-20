@@ -1,25 +1,17 @@
 "use client";
 
-import { useId, useMemo, useSyncExternalStore } from "react";
+import { useId, useMemo } from "react";
 import { Area, AreaChart, AreaRevealShape, CartesianGrid, matchByDataKey, XAxis, YAxis, type AreaRevealShapeProps } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { hora, num } from "@/lib/cliente";
 import { HORARIO_FESTA, INTERVALO_SERIE_MIN } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
+import { useMovimentoReduzido } from "@/lib/useMovimentoReduzido";
 
 const configuracaoGrafico = { acumulado: { label: "Copos", color: "var(--primary)" } };
 const acompanharHorario = matchByDataKey("t");
 const diaFesta = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, day: "2-digit", month: "2-digit" });
 const horaFesta = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
-
-const consultaMovimento = "(prefers-reduced-motion: reduce)";
-function assinarMovimento(aviso: () => void) {
-  const consulta = window.matchMedia(consultaMovimento);
-  consulta.addEventListener("change", aviso);
-  return () => consulta.removeEventListener("change", aviso);
-}
-const useMovimentoReduzido = () =>
-  useSyncExternalStore(assinarMovimento, () => window.matchMedia(consultaMovimento).matches, () => true);
 
 /** Bolhas de uma camada; repetidas uma altura abaixo para o loop subir sem emenda. */
 type Bolha = { x: number; y: number; r: number; o: number };

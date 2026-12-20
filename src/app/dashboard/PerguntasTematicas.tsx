@@ -8,7 +8,7 @@ import { num } from "@/lib/cliente";
 import type { Dashboard } from "@/lib/stats";
 
 type Resposta = { destaque: string; detalhe: string } | null;
-type Pergunta = { id: string; texto: string; icone: ReactNode; responder: (dados: Dashboard) => Resposta; semResposta: string };
+export type Pergunta = { id: string; texto: string; icone: ReactNode; responder: (dados: Dashboard) => Resposta; semResposta: string };
 
 const copos = (n: number) => `${num(n)} ${n === 1 ? "copo" : "copos"}`;
 const plural = (n: number, um: string, varios: string) => `${num(n)} ${n === 1 ? um : varios}`;
@@ -16,7 +16,7 @@ const iconeSocial = (icone: ReactNode) => (
   <span className="grid size-7 place-items-center rounded-full bg-cerveja/30 text-primary [&_svg]:size-4!">{icone}</span>
 );
 
-const PERGUNTAS: Pergunta[] = [
+export const PERGUNTAS: Pergunta[] = [
   {
     id: "pessoa-total",
     texto: "Quem bebeu mais na festa?",
@@ -80,7 +80,7 @@ const PERGUNTAS: Pergunta[] = [
 ];
 
 const ROTACAO_TELAO_MS = 12_000;
-const PERGUNTAS_SOCIAIS = new Set(["foto-curtida", "hidratado", "feed"]);
+export const PERGUNTAS_SOCIAIS = new Set(["foto-curtida", "hidratado", "feed"]);
 
 export function PerguntasTematicas({ dados, headingId, compacto = false }: { dados: Dashboard; headingId: string; compacto?: boolean }) {
   // No telão não cabem as sete perguntas: alterna entre as de consumo e as que premiam todo mundo.

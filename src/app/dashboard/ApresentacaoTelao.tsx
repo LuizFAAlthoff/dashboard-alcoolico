@@ -1,15 +1,21 @@
 "use client";
 
-import { BarChart3, Camera, ChevronLeft, ChevronRight, Images, Maximize, Minimize2, Pause, Play, QrCode } from "lucide-react";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { BarChart3, Camera, Images, Maximize, Minimize2, Pause, Play, QrCode, Sparkles } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { IconeReacao } from "@/components/IconesReacoes";
 import { LogoChoppBi } from "@/components/IconesChopp";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { lerResposta, num } from "@/lib/cliente";
+import { miniaturaFoto } from "@/lib/miniaturas";
 import { REACOES } from "@/lib/reacoes";
-import type { FeedDados, ItemFeed } from "@/lib/stats";
+import type { Dashboard, FeedDados, ItemFeed } from "@/lib/stats";
+import { useMovimentoReduzido } from "@/lib/useMovimentoReduzido";
 import { cn } from "@/lib/utils";
+import { Bolhas, NumeroAnimado, TransicaoChopp, type FaseTransicao } from "./telao/efeitos";
+import { avancarMural, MURAL_VAZIO, quadrosPara, resolverMural, type EstadoMural } from "./telao/mural";
+import { PainelTelao } from "./telao/PainelTelao";
 
 const CENAS = [
   { id: "painel", titulo: "Painel", icone: BarChart3, duracao: 30_000 },
@@ -17,12 +23,19 @@ const CENAS = [
   { id: "destaque", titulo: "Foto em destaque", icone: Camera, duracao: 10_000 },
   { id: "fotos", titulo: "Fotos do feed", icone: Images, duracao: 24_000 },
 ] as const;
+type IdCena = (typeof CENAS)[number]["id"];
 
-const DURACAO_FOTO = 6_000;
+/** Tempo da cerveja subindo até cobrir a tela (a troca de tela acontece aí) e saindo por cima. */
+const TEMPO_ENCHER = 1_000;
+const TEMPO_ESVAZIAR = 900;
+const PASSO_MURAL = 1_800;
 const ATUALIZAR_FOTOS = 8_000;
+const FOTOS_NO_RODIZIO = 24;
+const DURACAO_AVISO = 6_500;
 const ROTA_QR = "/api/evento/qr";
 
-function useRotacao(ativa: boolean, duracao: number, avancar: () => void) {
+/** Chama `avancar` a cada `duracao` ms; recomeça a contagem quando `chave` muda e pausa com a aba escondida. */
+function useRotacao(ativa: boolean, duracao: number, avancar: () => void, chave?: string) {
   const aoAvancar = useEffectEvent(avancar);
   useEffect(() => {
     if (!ativa) return;
@@ -37,18 +50,11 @@ function useRotacao(ativa: boolean, duracao: number, avancar: () => void) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", agendar);
     };
-  }, [ativa, duracao]);
+  }, [ativa, duracao, chave]);
 }
 
-export function ApresentacaoTelao({ children, pronto, offline, sair, telaCheia }: {
-  children: ReactNode;
-  pronto: boolean;
-  offline: boolean;
-  sair: () => void;
-  telaCheia?: () => void;
-}) {
-  const [emTelaCheia, setEmTelaCheia] = useState(true);
-  // Mantém a tela da TV/notebook acesa enquanto o telão estiver aberto (Screen Wake Lock).
+/** Mantém a tela da TV/notebook acesa enquanto o telão estiver aberto (Screen Wake Lock). */
+function useTelaAcesa() {
   useEffect(() => {
     let trava: { release: () => Promise<void> } | null = null;
     let ativo = true;
@@ -71,6 +77,20 @@ export function ApresentacaoTelao({ children, pronto, offline, sair, telaCheia }
       void trava?.release().catch(() => {});
     };
   }, []);
+}
+
+export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }: {
+  children: ReactNode;
+  /** Presente enquanto a festa está rolando; sem ele (carregando ou encerrada) mostra `children`. */
+  dados: Dashboard | null;
+  offline: boolean;
+  sair: () => void;
+  telaCheia?: () => void;
+}) {
+  useTelaAcesa();
+  const pronto = Boolean(dados);
+  const reduzido = useMovimentoReduzido();
+  const [emTelaCheia, setEmTelaCheia] = useState(true);
   useEffect(() => {
     const atualizar = () => setEmTelaCheia(Boolean(document.fullscreenElement) || !document.fullscreenEnabled);
     const quadro = setTimeout(atualizar, 0);
@@ -80,38 +100,70 @@ export function ApresentacaoTelao({ children, pronto, offline, sair, telaCheia }
       document.removeEventListener("fullscreenchange", atualizar);
     };
   }, []);
-  const [selecionada, setSelecionada] = useState<(typeof CENAS)[number]["id"]>("painel");
+  const [selecionada, setSelecionada] = useState<IdCena>("painel");
+  const [transicao, setTransicao] = useState<{ para: IdCena; fase: FaseTransicao } | null>(null);
   const [pausada, setPausada] = useState(false);
   const [qrAberto, setQrAberto] = useState(false);
-  const [posicaoFoto, setPosicaoFoto] = useState(0);
   const { fotos, destaque, carregando } = useFotosTelao(pronto);
   const cenas = destaque ? CENAS : CENAS.filter(({ id }) => id !== "destaque");
   const indice = selecionada === "destaque" && !destaque
     ? cenas.findIndex(({ id }) => id === "fotos")
     : cenas.findIndex(({ id }) => id === selecionada);
   const cena = pronto ? cenas[indice] : CENAS[0];
-  useRotacao(pronto && !pausada && !qrAberto, cena.duracao, () => setSelecionada(cenas[(indice + 1) % cenas.length].id));
+
+  function irPara(id: IdCena) {
+    if (id === cena.id || transicao?.fase === "enche") return;
+    if (reduzido) setSelecionada(id);
+    else setTransicao({ para: id, fase: "enche" });
+  }
+
+  useEffect(() => {
+    if (!transicao) return;
+    const timer = setTimeout(() => {
+      if (transicao.fase === "enche") {
+        setSelecionada(transicao.para);
+        setTransicao({ ...transicao, fase: "esvazia" });
+      } else {
+        setTransicao(null);
+      }
+    }, transicao.fase === "enche" ? TEMPO_ENCHER : TEMPO_ESVAZIAR);
+    return () => clearTimeout(timer);
+  }, [transicao]);
+
+  const girando = pronto && !pausada && !qrAberto && transicao?.fase !== "enche";
+  useRotacao(girando, cena.duracao, () => irPara(cenas[(indice + 1) % cenas.length].id), cena.id);
+
+  const tituloTransicao = transicao ? CENAS.find(({ id }) => id === transicao.para)!.titulo : "";
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
+      <header className={cn("flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2", pronto ? "pb-[0.2em]" : "border-b border-border pb-2")}>
         <div className="flex items-center gap-2.5">
-          <LogoChoppBi className="size-9 shrink-0" />
-          <h1 className="text-xl font-bold tracking-tight xl:text-2xl">CHOPP BI</h1>
+          <LogoChoppBi className="size-[2.4em] shrink-0" />
+          <h1 className="font-display text-[1.6em] leading-none font-bold tracking-tight">CHOPP BI</h1>
           {offline && <span role="status" className="text-xs font-medium text-error">Sem conexão</span>}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {pronto && (
             <>
               <div role="group" aria-label="Telas do telão" className="flex flex-wrap gap-1 rounded-full border border-border bg-card p-1">
-                {cenas.map(({ id, titulo, icone: Icone }) => (
-                  <Button key={id} type="button" size="sm" variant="ghost"
-                    aria-pressed={cena.id === id}
-                    className={cn("min-h-9 rounded-full", cena.id === id && "bg-cerveja/20 text-foreground")}
-                    onClick={() => setSelecionada(id)}>
-                    <Icone aria-hidden="true" /> {titulo}
-                  </Button>
-                ))}
+                {cenas.map(({ id, titulo, icone: Icone }) => {
+                  const ativa = cena.id === id;
+                  return (
+                    <Button key={id} type="button" size="sm" variant="ghost"
+                      aria-pressed={ativa}
+                      className={cn("relative min-h-9 overflow-hidden rounded-full", ativa && "bg-cerveja/20 text-foreground")}
+                      onClick={() => irPara(id)}>
+                      <Icone aria-hidden="true" /> {titulo}
+                      {/* quanto falta para a próxima tela */}
+                      {ativa && girando && (
+                        <span key={`${id}-${transicao?.fase ?? ""}`} aria-hidden="true"
+                          className="telao-progresso absolute inset-x-3 bottom-0.5 h-0.5 rounded-full bg-primary"
+                          style={{ "--duracao": `${cena.duracao}ms` } as React.CSSProperties} />
+                      )}
+                    </Button>
+                  );
+                })}
               </div>
               <Button type="button" variant="outline" size="icon" className="size-10 rounded-full"
                 title={pausada ? "Retomar apresentação" : "Pausar apresentação"}
@@ -132,7 +184,7 @@ export function ApresentacaoTelao({ children, pronto, offline, sair, telaCheia }
             <Dialog open={qrAberto} onOpenChange={setQrAberto}>
               <DialogTrigger aria-label="Ampliar QR Code do convite" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={ROTA_QR} width={64} height={64} alt="QR Code do convite da festa" className="size-16 rounded-lg bg-white" />
+                <img src={ROTA_QR} width={64} height={64} alt="QR Code do convite da festa" className="size-[3.4em] rounded-lg bg-white" />
               </DialogTrigger>
               <DialogContent closeLabel="Fechar QR Code" className="sm:max-w-md">
                 <DialogTitle>Escaneie para entrar na festa</DialogTitle>
@@ -143,27 +195,42 @@ export function ApresentacaoTelao({ children, pronto, offline, sair, telaCheia }
           )}
         </div>
       </header>
-      {cena.id === "painel" && children}
-      {cena.id === "qr" && <ConviteTelao />}
-      {(cena.id === "destaque" || cena.id === "fotos") && (
-        <FotosTelao key={cena.id} fotos={fotos} destaque={cena.id === "destaque" ? destaque : null}
-          carregando={carregando} pausada={pausada} posicao={posicaoFoto}
-          mover={(delta) => setPosicaoFoto((atual) => (atual + delta + fotos.length) % fotos.length)} />
-      )}
+      {dados ? (
+        <div className="relative min-h-0 flex-1">
+          {cena.id === "painel" && <PainelTelao dados={dados} />}
+          {cena.id === "qr" && <ConviteTelao dados={dados} />}
+          {cena.id === "destaque" && destaque && <DestaqueTelao foto={destaque} />}
+          {cena.id === "fotos" && <MuralFotos fotos={fotos} carregando={carregando} pausada={pausada} />}
+        </div>
+      ) : children}
+      {dados && <AvisoNovoCopo feed={dados.feed} />}
+      <TransicaoChopp fase={transicao?.fase ?? null} titulo={tituloTransicao} />
     </>
   );
 }
 
-function ConviteTelao() {
+function ConviteTelao({ dados }: { dados: Dashboard }) {
   return (
-    <section aria-labelledby="convite-telao" className="grid min-h-[calc(100dvh-8rem)] items-center gap-6 rounded-3xl border border-border bg-areia px-[clamp(1.5rem,5vw,6rem)] py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500 lg:grid-cols-2">
-      <div className="min-w-0 space-y-4">
-        <h2 id="convite-telao" className="max-w-[12ch] text-balance font-display text-[clamp(2rem,5vw,6rem)] leading-[1.04] font-bold tracking-tight">Entre na festa</h2>
-        <p className="max-w-[28ch] text-pretty text-[clamp(1rem,2vw,2rem)] text-muted-foreground">Aponte a câmera do celular para o QR Code.</p>
+    <section aria-labelledby="convite-telao"
+      className="telao-cerveja relative grid h-full grid-cols-[minmax(0,1fr)_auto] items-center gap-[3em] overflow-hidden rounded-[1.4em] px-[5em] py-[2em] text-tinta">
+      <Bolhas />
+      <div className="telao-entra relative min-w-0 space-y-[1.2em]">
+        <p className="w-fit rounded-full bg-tinta px-[1em] py-[0.35em] text-[1.2em] font-semibold text-cerveja">Ainda não entrou?</p>
+        <h2 id="convite-telao" className="font-display text-[6.5em] leading-[0.95] font-bold tracking-tight">Entre na festa</h2>
+        <ol className="space-y-[0.5em] text-[1.7em] font-medium">
+          <li>1. Aponte a câmera do celular para o QR Code</li>
+          <li>2. Coloque seu nome e o seu time</li>
+          <li>3. Registre cada copo e poste suas fotos</li>
+        </ol>
+        <p className="text-[1.5em]">
+          <strong className="font-display text-[1.6em] tabular-nums"><NumeroAnimado valor={dados.kpis.participantes} /></strong>{" "}
+          {dados.kpis.participantes === 1 ? "pessoa já entrou" : "pessoas já entraram"}
+        </p>
       </div>
-      <div className="justify-self-center overflow-hidden rounded-[clamp(1rem,2vw,2.25rem)] border border-border bg-white shadow-sm">
+      <div className="telao-entra relative rounded-[1.6em] bg-white p-[1.2em] shadow-[0_1.5em_3em_-1em_rgba(90,45,0,0.45)]" style={{ animationDelay: "150ms" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={ROTA_QR} width={480} height={480} alt="QR Code para entrar na festa" className="size-[min(64dvh,41vw)] max-w-full [image-rendering:pixelated]" />
+        <img src={ROTA_QR} width={480} height={480} alt="QR Code para entrar na festa"
+          className="size-[min(70dvh,40vw)] max-w-full [image-rendering:pixelated]" />
       </div>
     </section>
   );
@@ -181,7 +248,9 @@ function useFotosTelao(ativa: boolean) {
       try {
         const resposta = await fetch("/api/feed", { cache: "no-store", signal: controle.signal });
         const { itens, fotoDestaque } = await lerResposta<FeedDados>(resposta);
-        if (!controle.signal.aborted) setFeed({ fotos: itens.filter((item) => item.foto).slice(0, 12), destaque: fotoDestaque ?? null });
+        if (!controle.signal.aborted) {
+          setFeed({ fotos: itens.filter((item) => item.foto).slice(0, FOTOS_NO_RODIZIO), destaque: fotoDestaque ?? null });
+        }
       } catch {
         // Retém as últimas fotos recebidas durante uma falha temporária.
       } finally {
@@ -201,76 +270,165 @@ function useFotosTelao(ativa: boolean) {
   return { ...feed, carregando };
 }
 
-function FotosTelao({ fotos, destaque, carregando, pausada, posicao, mover }: {
-  fotos: ItemFeed[];
-  destaque: ItemFeed | null;
-  carregando: boolean;
-  pausada: boolean;
-  posicao: number;
-  mover: (delta: -1 | 1) => void;
-}) {
-  const total = destaque ? 1 : fotos.length;
-  const indice = total ? posicao % total : 0;
-  const foto = destaque ?? fotos[indice];
+const legendaDe = (foto: ItemFeed) => (foto.tipo === "copo" ? foto.legenda : foto.texto);
 
-  useRotacao(!pausada && total > 1, DURACAO_FOTO, () => mover(1));
-
-  const legenda = foto?.tipo === "copo" ? foto.legenda : foto?.texto;
-  const reacoes = foto ? REACOES.filter(({ tipo }) => (foto.contagens[tipo] ?? 0) > 0 && !(destaque && tipo === "foto-capa")) : [];
-  const votos = destaque?.contagens["foto-capa"] ?? 0;
-
+function ReacoesFoto({ foto, ignorar, className }: { foto: ItemFeed; ignorar?: string; className?: string }) {
+  const reacoes = REACOES.filter(({ tipo }) => (foto.contagens[tipo] ?? 0) > 0 && tipo !== ignorar);
+  if (!reacoes.length) return null;
   return (
-    <section aria-labelledby="fotos-telao" className={cn("grid min-h-[calc(100dvh-8rem)] overflow-hidden rounded-3xl border border-border bg-card lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]", destaque && "border-cerveja/65")}>
-      {foto?.foto ? (
-        <div className={cn("grid min-w-0 place-items-center bg-areia/50 p-[clamp(0.75rem,2vw,2rem)]", destaque && "bg-cerveja/15")}>
+    <ul aria-label="Reações à foto" className={cn("flex flex-wrap gap-[0.5em]", className)}>
+      {reacoes.map(({ tipo, label }) => (
+        <li key={tipo} className="flex items-center gap-[0.4em] rounded-full bg-white/90 px-[0.8em] py-[0.3em] text-[1.05em] font-medium text-tinta tabular-nums">
+          <IconeReacao tipo={tipo} className="size-[1.4em]" /> {label} <strong>{num(foto.contagens[tipo])}</strong>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Layout do mural conforme quantas fotos pequenas existem. */
+function gradeMural(quadros: number) {
+  if (quadros === 0) return "grid-cols-1 grid-rows-1";
+  if (quadros <= 2) return "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] grid-rows-2";
+  if (quadros <= 4) return "grid-cols-[minmax(0,1.5fr)_repeat(2,minmax(0,1fr))] grid-rows-2";
+  return "grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] grid-rows-2";
+}
+
+function MuralFotos({ fotos, carregando, pausada }: { fotos: ItemFeed[]; carregando: boolean; pausada: boolean }) {
+  const [estado, setEstado] = useState<EstadoMural>(MURAL_VAZIO);
+  const ids = fotos.map((f) => f.id);
+  const porId = new Map(fotos.map((f) => [f.id, f]));
+  const { principal, quadros } = resolverMural(estado, ids);
+  useRotacao(!pausada && fotos.length > 1, PASSO_MURAL, () => setEstado((atual) => avancarMural(atual, ids)));
+
+  const foto = principal ? porId.get(principal) : undefined;
+  if (!foto?.foto) {
+    return (
+      <section aria-labelledby="fotos-telao" className="telao-cerveja relative grid h-full place-items-center overflow-hidden rounded-[1.4em] text-tinta">
+        <Bolhas />
+        <div className="relative text-center">
+          <Images aria-hidden="true" className="mx-auto size-[6em]" />
+          <h2 id="fotos-telao" className="mt-[0.4em] font-display text-[3em] font-bold">Fotos do feed</h2>
+          <p className="text-[1.6em]">{carregando ? "Carregando fotos…" : "Poste uma foto no feed e ela aparece aqui!"}</p>
+        </div>
+      </section>
+    );
+  }
+
+  const legenda = legendaDe(foto);
+  const qtd = quadrosPara(ids.length);
+  return (
+    <section aria-labelledby="fotos-telao" className={cn("grid h-full gap-[0.8em]", gradeMural(qtd))}>
+      <h2 id="fotos-telao" className="sr-only">Fotos do feed</h2>
+      <figure className={cn("relative min-h-0 overflow-hidden rounded-[1.4em] bg-tinta", qtd > 0 && "row-span-2")}>
+        <div key={foto.id} className="absolute inset-0 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700">
+          {/* fundo desfocado da própria foto: preenche as sobras sem cortar o rosto */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img key={foto.id} src={foto.foto} alt={`Foto publicada por ${foto.nome}`} className="max-h-[calc(100dvh-12rem)] w-full rounded-xl object-contain motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500" />
+          <img src={miniaturaFoto(foto.foto, "feed")} alt="" aria-hidden="true" className="absolute inset-0 size-full scale-110 object-cover opacity-60 blur-2xl" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={foto.foto} alt={`Foto publicada por ${foto.nome}`} className="telao-ken-burns absolute inset-0 size-full object-contain" />
         </div>
-      ) : (
-        <div className="grid place-items-center bg-areia/50 py-10">
-          <Images aria-hidden="true" className="size-24 text-muted-foreground" />
-        </div>
-      )}
-      <div className="flex min-w-0 flex-col justify-center gap-4 p-[clamp(1rem,3vw,3.5rem)]">
-        <h2 id="fotos-telao" className={cn("text-base font-semibold text-muted-foreground", destaque && "flex items-center gap-2 text-xl text-primary")}>
-          {destaque && <IconeReacao tipo="foto-capa" className="size-8" />}
-          {destaque ? "Foto em destaque" : "Fotos do feed"}
-        </h2>
-        {foto ? (
-          <>
-            <div className="space-y-1">
-              <p className="wrap-anywhere font-display text-[clamp(1.75rem,3.3vw,4.5rem)] leading-tight font-bold tracking-tight">{foto.nome}</p>
-              {foto.area && <p className="wrap-anywhere text-lg text-muted-foreground">{foto.area}</p>}
+        {estado.nova === foto.id && (
+          <p className="telao-pulso absolute top-[1em] left-[1em] flex items-center gap-[0.4em] rounded-full bg-cerveja px-[0.9em] py-[0.35em] text-[1.3em] font-bold text-tinta shadow-lg">
+            <Sparkles aria-hidden="true" className="size-[1.1em]" /> Nova foto!
+          </p>
+        )}
+        <figcaption key={`legenda-${foto.id}`} className="telao-entra absolute inset-x-0 bottom-0 space-y-[0.5em] bg-gradient-to-t from-black/85 via-black/55 to-transparent p-[1.4em] pt-[4em] text-white">
+          <div className="flex items-center gap-[0.7em]">
+            <AvatarPessoa foto={foto.avatar} nome={foto.nome} className="size-[3em] ring-2 ring-white/80" classNameIniciais="bg-secondary text-[1em] font-bold text-foreground" />
+            <div className="min-w-0">
+              <p className="truncate font-display text-[2em] leading-tight font-bold">{foto.nome}</p>
+              {foto.area && <p className="truncate text-[1.1em] text-white/80">{foto.area}</p>}
             </div>
-            {legenda && <p className="wrap-anywhere text-[clamp(1rem,1.55vw,1.75rem)]">{legenda}</p>}
-            {destaque && (
-              <p className="w-fit rounded-full bg-cerveja/20 px-4 py-2 font-semibold text-primary">
-                {num(votos)} {votos === 1 ? "voto" : "votos"} em Foto de capa!
-              </p>
-            )}
-            {reacoes.length > 0 && (
-              <ul aria-label="Reações à foto" className="flex flex-wrap gap-2">
-                {reacoes.map(({ tipo, label }) => (
-                  <li key={tipo} className="flex items-center gap-2 rounded-full bg-areia px-3 py-1.5 text-sm font-medium tabular-nums xl:text-base">
-                    <IconeReacao tipo={tipo} className="size-6" /> {label} <strong>{num(foto.contagens[tipo])}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {total > 1 && (
-              <div className="mt-1 flex items-center gap-3 text-sm text-muted-foreground tabular-nums">
-                <Button type="button" size="icon" variant="outline" aria-label="Foto anterior" onClick={() => mover(-1)}>
-                  <ChevronLeft aria-hidden="true" />
-                </Button>
-                <span>{indice + 1} de {total}</span>
-                <Button type="button" size="icon" variant="outline" aria-label="Próxima foto" onClick={() => mover(1)}>
-                  <ChevronRight aria-hidden="true" />
-                </Button>
-              </div>
-            )}
-          </>
-        ) : <p className="text-xl">{carregando ? "Carregando fotos…" : "As fotos aparecem aqui quando forem publicadas."}</p>}
+          </div>
+          {legenda && <p className="line-clamp-2 text-[1.4em] font-medium">{legenda}</p>}
+          <ReacoesFoto foto={foto} />
+        </figcaption>
+      </figure>
+      {quadros.map((id, vaga) => {
+        const item = porId.get(id);
+        if (!item?.foto) return <div key={vaga} />;
+        const total = Object.values(item.contagens).reduce((soma, n) => soma + n, 0);
+        return (
+          <figure key={vaga} className="relative min-h-0 overflow-hidden rounded-[1.1em] bg-tinta">
+            <div key={item.id} className="telao-vira absolute inset-0" style={{ animationDelay: `${vaga * 70}ms` }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={miniaturaFoto(item.foto, "feed")} alt={`Foto publicada por ${item.nome}`} className="size-full object-cover" />
+              <figcaption className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-[0.4em] bg-gradient-to-t from-black/80 to-transparent p-[0.7em] pt-[2em] text-white">
+                <span className="truncate text-[1.05em] font-semibold">{item.nome}</span>
+                {total > 0 && <span className="shrink-0 rounded-full bg-white/90 px-[0.5em] text-[0.9em] font-bold text-tinta tabular-nums">♥ {num(total)}</span>}
+              </figcaption>
+            </div>
+          </figure>
+        );
+      })}
+    </section>
+  );
+}
+
+function DestaqueTelao({ foto }: { foto: ItemFeed }) {
+  const votos = foto.contagens["foto-capa"] ?? 0;
+  const legenda = legendaDe(foto);
+  return (
+    <section aria-labelledby="destaque-telao" className="relative grid h-full grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[1.4em] bg-tinta text-white">
+      {foto.foto && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={miniaturaFoto(foto.foto, "feed")} alt="" aria-hidden="true" className="absolute inset-0 size-full scale-110 object-cover opacity-45 blur-3xl" />
+      )}
+      <div className="relative flex h-full min-h-0 items-center justify-center p-[1.5em]">
+        {foto.foto && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={foto.id} src={foto.foto} alt={`Foto publicada por ${foto.nome}`}
+            className="telao-entra max-h-full max-w-full rounded-[1.2em] object-contain shadow-[0_2em_4em_-1em_rgba(0,0,0,0.6)] ring-[0.35em] ring-cerveja" />
+        )}
+      </div>
+      <div className="telao-entra relative flex min-w-0 flex-col justify-center gap-[1em] p-[2.5em]" style={{ animationDelay: "200ms" }}>
+        <h2 id="destaque-telao" className="flex items-center gap-[0.4em] text-[1.6em] font-bold text-cerveja">
+          <IconeReacao tipo="foto-capa" className="size-[1.6em]" /> Foto em destaque
+        </h2>
+        <div>
+          <p className="wrap-anywhere font-display text-[4em] leading-[1.02] font-bold tracking-tight">{foto.nome}</p>
+          {foto.area && <p className="text-[1.4em] text-white/75">{foto.area}</p>}
+        </div>
+        {legenda && <p className="text-[1.6em] text-white/90">{legenda}</p>}
+        <p className="telao-pulso w-fit rounded-full bg-cerveja px-[1em] py-[0.45em] text-[1.4em] font-bold text-tinta">
+          {num(votos)} {votos === 1 ? "voto" : "votos"} em Foto de capa!
+        </p>
+        <ReacoesFoto foto={foto} ignorar="foto-capa" />
       </div>
     </section>
+  );
+}
+
+/** Quando alguém registra um copo, aparece um aviso no canto da TV com a selfie. */
+function AvisoNovoCopo({ feed }: { feed: Dashboard["feed"] }) {
+  const id = feed[0]?.id ?? null;
+  const ultimo = useEffectEvent(() => feed[0] ?? null);
+  const conhecido = useRef<string | null | undefined>(undefined);
+  const [aviso, setAviso] = useState<Dashboard["feed"][number] | null>(null);
+  useEffect(() => {
+    // O primeiro valor é o que já existia ao abrir o telão: só avisa o que chegar depois.
+    const anterior = conhecido.current;
+    conhecido.current = id;
+    if (anterior === undefined || anterior === id || !id) return;
+    const item = ultimo();
+    const mostrar = setTimeout(() => setAviso(item), 0);
+    const esconder = setTimeout(() => setAviso((atual) => (atual?.id === item?.id ? null : atual)), DURACAO_AVISO);
+    return () => {
+      clearTimeout(mostrar);
+      clearTimeout(esconder);
+    };
+  }, [id]);
+  if (!aviso) return null;
+  return (
+    <div role="status" key={aviso.id}
+      className="telao-aviso fixed right-[1.4em] bottom-[1.4em] z-[70] flex max-w-[24em] text-[1.25em] items-center gap-[0.9em] overflow-hidden rounded-[1.2em] border-2 border-cerveja bg-card p-[0.8em] pr-[1.4em] shadow-[0_1em_2.5em_-0.6em_rgba(90,45,0,0.45)]">
+      <AvatarPessoa foto={aviso.foto} nome={aviso.nome} className="size-[4em] ring-[0.2em] ring-cerveja" classNameIniciais="bg-secondary text-[1.2em] font-bold text-foreground" />
+      <div className="min-w-0">
+        <p className="text-[1em] font-semibold text-primary">Saúde! 🍻</p>
+        <p className="truncate font-display text-[1.5em] leading-tight font-bold">{aviso.nome}</p>
+        <p className="text-[1.05em] text-muted-foreground">pegou o {num(aviso.n)}º copo{aviso.area ? ` · ${aviso.area}` : ""}</p>
+      </div>
+    </div>
   );
 }
