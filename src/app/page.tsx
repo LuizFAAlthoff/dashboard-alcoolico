@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SeletorEquipe } from "@/components/SeletorEquipe";
+import { useEquipes } from "@/lib/useEquipes";
 import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, idEnvio, lerResposta, salvarToken, useToken } from "@/lib/cliente";
 
@@ -83,6 +84,7 @@ function CadastroConteudo() {
     return () => controle.abort();
   }, []);
 
+  const equipes = useEquipes();
   const areaDigitada = area;
   const nomeValido = nome.trim().length >= 2;
 
@@ -207,7 +209,7 @@ function CadastroConteudo() {
                 <FieldLabel htmlFor="area">Área ou time</FieldLabel>
                 {erroArea && <FieldError id="area-erro" className="text-right text-xs text-error">Escolha sua equipe.</FieldError>}
               </div>
-              <SeletorEquipe id="area" valor={area} aoMudar={setArea} invalido={erroArea} descricao={erroArea ? "area-erro" : undefined} className="h-11" />
+              <SeletorEquipe id="area" equipes={equipes} valor={area} aoMudar={setArea} invalido={erroArea} descricao={erroArea ? "area-erro" : undefined} className="h-11" />
             </Field>
           </div>
 

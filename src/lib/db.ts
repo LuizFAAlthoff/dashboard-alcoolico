@@ -73,6 +73,15 @@ interface Banco {
   salvarAjustes(a: Partial<Ajustes>): Promise<Ajustes>;
 }
 
+function lerLista(valor: string): string[] {
+  try {
+    const lista = JSON.parse(valor) as unknown;
+    return Array.isArray(lista) ? lista.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function lerMissao(valor: string): Ajustes["missao"] {
   try {
     const missao = JSON.parse(valor) as Ajustes["missao"];
@@ -534,6 +543,7 @@ function bancoPostgres(url: string): Banco {
         if (r.chave === "copoMl" || r.chave === "estoqueLitros") a[r.chave] = Number(r.valor);
         if (r.chave === "inicioContagem" || r.chave === "fimContagem") a[r.chave] = r.valor;
         if (r.chave === "missao") a.missao = lerMissao(r.valor);
+        if (r.chave === "equipesExtras") a.equipesExtras = lerLista(r.valor);
       }
       return a;
     },

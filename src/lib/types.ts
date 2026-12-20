@@ -41,6 +41,8 @@ export type Ajustes = {
   encerradaEm?: string;
   /** Missão relâmpago lançada pela organização (some sozinha depois de `fim`). */
   missao?: Missao | null;
+  /** Equipes criadas pela organização no /admin (além das fixas). */
+  equipesExtras?: string[];
 };
 
 export type Missao = { texto: string; inicio: string; fim: string };
