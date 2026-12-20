@@ -9,6 +9,7 @@ const DURACAO = 8 * 60 * 60;
 const perfisDaFesta = [
   "246c9347-68f1-4722-b28b-fb1f77eb2911", // Lulanaro — Teste
   "d99d492a-c297-4ccb-935d-293d884e9abc", // M. Rosa — TDByMercado
+  "29454c05-faf4-4691-ac3e-a7104889e36c", // Matheus Rosa — Analistas de Dados (cadastro do dia da festa)
 ];
 const perfisAdmin = new Set((process.env.ADMIN_PARTICIPANT_IDS?.split(",") ?? perfisDaFesta)
   .map((id) => id.trim().toLowerCase()).filter((id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)));
