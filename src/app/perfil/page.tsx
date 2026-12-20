@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Check, CircleAlert, Share2, Shield } from "lucide-react";
+import { Camera, Check, CircleAlert, Download, Share2, Shield, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -11,6 +11,8 @@ import { LogoChoppBi } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { PreferenciaNotificacoes } from "@/components/PreferenciaNotificacoes";
 import { InstalarChopp } from "@/components/AcessoNoCelular";
+import { ListaMedalhas } from "@/components/Medalhas";
+import type { MedalhaId } from "@/lib/medalhas";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
@@ -36,6 +38,9 @@ type Eu = {
   ultimoCopo: string | null;
   fotos: string[];
   selfiesPerfil: SelfiePerfil[];
+  encerradaEm?: string;
+  medalhas?: MedalhaId[];
+  resumo?: { aguas: number; drinks: number; fotos: number; recados: number; participantes: number };
 };
 
 export default function PerfilPage() {
@@ -263,6 +268,8 @@ export default function PerfilPage() {
                 </CardContent>
               </Card>
 
+              <ResumoConfra eu={eu} token={token} />
+
               <section aria-labelledby="selfies" className="space-y-2">
                 {eu.fotos.length > 0 ? (
                   <Carousel
@@ -335,5 +342,102 @@ export default function PerfilPage() {
       </footer>
       <BarraInferior atual="perfil" />
     </main>
+  );
+}
+
+/** "Resumo da Confra": medalhas e uma imagem pessoal para baixar ou compartilhar. */
+function ResumoConfra({ eu, token }: { eu: Eu; token: string }) {
+  const [imagem, setImagem] = useState<{ arquivo: File; url: string } | null>(null);
+  const [gerando, setGerando] = useState(false);
+  const [erro, setErro] = useState("");
+  const medalhas = eu.medalhas ?? [];
+
+  useEffect(() => {
+    if (imagem) return () => URL.revokeObjectURL(imagem.url);
+  }, [imagem]);
+
+  async function gerar() {
+    setGerando(true);
+    setErro("");
+    try {
+      const resposta = await fetch("/api/eu/resumo", { headers: { "x-token": token }, cache: "no-store" });
+      if (!resposta.ok || !resposta.headers.get("content-type")?.startsWith("image/")) throw new Error();
+      const blob = await resposta.blob();
+      const arquivo = new File([blob], "resumo-chopp-bi.png", { type: "image/png" });
+      setImagem({ arquivo, url: URL.createObjectURL(blob) });
+    } catch {
+      setErro("Não foi possível gerar o resumo agora. Tente novamente.");
+    } finally {
+      setGerando(false);
+    }
+  }
+
+  async function compartilhar() {
+    if (!imagem) return;
+    const dados = { files: [imagem.arquivo], title: "Resumo da Confra · CHOPP BI" };
+    try {
+      if (typeof navigator.canShare === "function" && navigator.canShare(dados)) {
+        await navigator.share(dados);
+        return;
+      }
+    } catch (falha) {
+      if (falha instanceof Error && falha.name === "AbortError") return;
+    }
+    baixar();
+  }
+
+  function baixar() {
+    if (!imagem) return;
+    const link = document.createElement("a");
+    link.href = imagem.url;
+    link.download = imagem.arquivo.name;
+    link.click();
+  }
+
+  return (
+    <Card role="region" aria-labelledby="resumo-confra" className="border border-cerveja/55 ring-0 [--card-spacing:--spacing(4)]">
+      <CardHeader>
+        <h2 id="resumo-confra" className="flex items-center gap-2 text-lg leading-6 font-semibold">
+          <Sparkles className="size-5 text-primary" aria-hidden="true" /> Resumo da Confra
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {eu.encerradaEm ? "Sua festa em números, pronta para compartilhar." : "Sua festa até agora. Gere de novo no fim para atualizar."}
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {eu.resumo && (
+          <p className="text-sm tabular-nums">
+            {num(eu.copos)} {eu.copos === 1 ? "copo" : "copos"} de chopp · {num(eu.resumo.aguas)} {eu.resumo.aguas === 1 ? "copo" : "copos"} de água
+            {" · "}{num(eu.resumo.fotos)} {eu.resumo.fotos === 1 ? "foto" : "fotos"} · {num(eu.resumo.recados)} {eu.resumo.recados === 1 ? "recado" : "recados"}
+          </p>
+        )}
+        {medalhas.length > 0 ? (
+          <ListaMedalhas medalhas={medalhas} encerrada={Boolean(eu.encerradaEm)} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Nenhuma medalha ainda. Tem Early Adopter, Hidratação em dia, Influencer da Confra, Time Completo e Saideira em jogo.
+          </p>
+        )}
+        {imagem ? (
+          <div className="space-y-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={imagem.url} alt="Prévia do seu Resumo da Confra" className="mx-auto max-h-80 rounded-lg border border-border" />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="touch" onClick={() => void compartilhar()}>
+                <Share2 aria-hidden="true" /> Compartilhar imagem
+              </Button>
+              <Button type="button" size="touch" variant="outline" onClick={baixar}>
+                <Download aria-hidden="true" /> Baixar
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button type="button" size="touch" variant="outline" disabled={gerando} onClick={() => void gerar()}>
+            {gerando ? <Spinner aria-hidden="true" /> : <Sparkles aria-hidden="true" />} Gerar meu resumo
+          </Button>
+        )}
+        {erro && <p role="alert" className="text-sm text-error">{erro}</p>}
+      </CardContent>
+    </Card>
   );
 }

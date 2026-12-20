@@ -21,6 +21,8 @@ import {
   LogoChoppBi,
 } from "@/components/IconesChopp";
 import { LinkPerfil } from "@/components/LinkPerfil";
+import { MedalhasCompactas } from "@/components/Medalhas";
+import type { MedalhaId } from "@/lib/medalhas";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -28,7 +30,8 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { lerResposta, num, useToken } from "@/lib/cliente";
-import { HORARIO_FESTA, RESERVA_LITROS } from "@/lib/config";
+import { RESERVA_LITROS } from "@/lib/config";
+import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
 import { ApresentacaoTelao } from "./ApresentacaoTelao";
 import { PerguntasTematicas } from "./PerguntasTematicas";
@@ -56,33 +59,6 @@ function limiteRankingTelao() {
 }
 
 const limiteRankingInicial = () => LIMITE_RANKING_DESKTOP;
-const diaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, day: "2-digit", month: "2-digit" });
-const horaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
-const inicioFesta = Date.parse(HORARIO_FESTA.inicio);
-const fimFesta = Date.parse(HORARIO_FESTA.fim);
-const rotuloHorario = (instante: number) => horaBrasilia.format(instante).replace(/:00$/, "h").replace(":", "h");
-
-type PrevisaoEstoque = { texto: string; horario?: string; data?: string; duraAteOFim?: boolean };
-
-function calcularPrevisaoEstoque(kpis: Dashboard["kpis"], agora: string): PrevisaoEstoque {
-  if (kpis.estoqueRestanteL <= 0) return { texto: "Esgotado" };
-  if (!kpis.fimPrevisto) {
-    if (kpis.registrosNaJanela > 0) return { texto: "Calculando o ritmo" };
-    return { texto: kpis.copos > 0 ? "Sem registros recentes" : "Aguardando registros" };
-  }
-  const instante = Date.parse(agora);
-  const fim = Date.parse(kpis.fimPrevisto);
-  if (instante >= inicioFesta && instante < fimFesta && fim >= fimFesta) {
-    return { texto: `Deve durar até as ${rotuloHorario(fimFesta)}`, duraAteOFim: true };
-  }
-  const data = diaBrasilia.format(fim);
-  return {
-    texto: horaBrasilia.format(fim),
-    horario: kpis.fimPrevisto,
-    data: data === diaBrasilia.format(instante) ? undefined : data,
-  };
-}
-
 export default function Painel() {
   const [dados, setDados] = useState<Dashboard | null>(null);
   const [perfil, setPerfil] = useState<{ token: string; id: string } | null>(null);
@@ -169,9 +145,28 @@ export default function Painel() {
     };
   }, [tentativa, token]);
 
+  // /tv (ou /dashboard?telao=1) abre direto no modo telão, para a TV do local.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("telao") !== "1") return;
+    const quadro = setTimeout(() => setModoTelao(true), 0);
+    return () => clearTimeout(quadro);
+  }, []);
+
+  const telaCheia = useCallback(() => {
+    const req = document.documentElement.requestFullscreen?.();
+    if (req && typeof req.then === "function") {
+      req.then(() => {
+        fullscreenAtivo.current = true;
+      }).catch(() => {
+        fullscreenAtivo.current = false;
+      });
+    }
+  }, []);
+
   const sairTelao = useCallback(() => {
     fullscreenAtivo.current = false;
     setModoTelao(false);
+    if (new URLSearchParams(window.location.search).has("telao")) window.history.replaceState(null, "", "/dashboard");
     if (typeof document !== "undefined" && document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     }
@@ -182,18 +177,9 @@ export default function Painel() {
       sairTelao();
     } else {
       setModoTelao(true);
-      const req = document.documentElement.requestFullscreen?.();
-      if (req && typeof req.then === "function") {
-        req
-          .then(() => {
-            fullscreenAtivo.current = true;
-          })
-          .catch(() => {
-            fullscreenAtivo.current = false;
-          });
-      }
+      telaCheia();
     }
-  }, [modoTelao, sairTelao]);
+  }, [modoTelao, sairTelao, telaCheia]);
 
   useEffect(() => {
     if (!modoTelao) return;
@@ -240,7 +226,7 @@ export default function Painel() {
           </section>
 
           <BarrilMobile dados={dados} critico={estoqueCritico} />
-          <PodioMobile dados={dados.ranking} meuId={meuId} />
+          <PodioMobile dados={dados.ranking} meuId={meuId} medalhas={dados.social?.medalhas} />
 
           {/* No desktop, a previsão ocupa duas colunas na faixa de indicadores. */}
           <section
@@ -295,7 +281,7 @@ export default function Painel() {
                   </CardContent>
                 </Card>
 
-                <PerguntasTematicas dados={dados} headingId="perguntas-desktop" />
+                <PerguntasTematicas dados={dados} headingId="perguntas-desktop" compacto={modoTelao} />
               </div>
             </div>
 
@@ -312,6 +298,7 @@ export default function Painel() {
               <CardContent className="min-w-0 flex-1">
                 <RankingPessoas
                   dados={dados.ranking}
+                  medalhas={dados.social?.medalhas}
                   limite={modoTelao ? limiteTelao : LIMITE_RANKING_DESKTOP}
                   meuId={meuId}
                   compacto={modoTelao}
@@ -366,7 +353,7 @@ export default function Painel() {
   if (modoTelao) {
     return (
       <main className="min-h-dvh w-full space-y-3 px-4 py-3 xl:px-6">
-        <ApresentacaoTelao pronto={Boolean(dados && !dados.ajustes.encerradaEm)} offline={offline} sair={sairTelao}>
+        <ApresentacaoTelao pronto={Boolean(dados && !dados.ajustes.encerradaEm)} offline={offline} sair={sairTelao} telaCheia={telaCheia}>
           {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
           {painel}
         </ApresentacaoTelao>
@@ -470,12 +457,13 @@ function ConteudoEstoque({
         </p>
         {lateral}
       </div>
-      {(previsao.horario || reserva) && (
+      {(previsao.horario || previsao.duraAteOFim || reserva) && (
         <p className="text-xs text-muted-foreground tabular-nums">
           {previsao.horario && (
-            <>Fim previsto <time dateTime={previsao.horario} className="font-medium text-foreground">{previsao.data && `${previsao.data}, `}{previsao.texto}</time></>
+            <>Nesse ritmo, o chopp acaba às <time dateTime={previsao.horario} className="font-medium text-foreground">{previsao.data && `${previsao.data}, `}{previsao.texto}</time></>
           )}
-          {previsao.horario && reserva && " · "}
+          {previsao.duraAteOFim && previsao.texto}
+          {(previsao.horario || previsao.duraAteOFim) && reserva && " · "}
           {reserva && `Reserva de ${RESERVA_LITROS} L liberada`}
         </p>
       )}
@@ -490,7 +478,7 @@ const degrausPodio = [
   { coluna: "col-start-3", altura: "h-10" },
 ];
 
-function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: string }) {
+function PodioMobile({ dados, meuId, medalhas }: { dados: Dashboard["ranking"]; meuId?: string; medalhas?: Record<string, MedalhaId[]> }) {
   const [expandido, setExpandido] = useState(false);
   const pessoas = dados.filter((p) => p.copos > 0);
   const minhaPosicao = pessoas.findIndex((p) => p.id === meuId) + 1;
@@ -517,6 +505,7 @@ function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: st
                       <strong className="font-semibold text-foreground">{num(pessoa.copos)}</strong>{" "}
                       {pessoa.copos === 1 ? "copo" : "copos"} · {num(pessoa.litros, 1)} L
                     </p>
+                    <MedalhasCompactas medalhas={medalhas?.[pessoa.id]} className="mt-0.5 justify-center" />
                     {souEu && <p className="text-[11px] font-medium text-primary">Você</p>}
                   </div>
                 );
@@ -551,7 +540,7 @@ function PodioMobile({ dados, meuId }: { dados: Dashboard["ranking"]; meuId?: st
                   {expandido ? "Recolher ranking" : "Ver ranking completo"}
                 </Button>
                 <div id="ranking-mobile-restante" hidden={!expandido}>
-                  {expandido && <RankingPessoas dados={pessoas} inicio={3} limite={pessoas.length} meuId={meuId} />}
+                  {expandido && <RankingPessoas dados={pessoas} inicio={3} limite={pessoas.length} meuId={meuId} medalhas={medalhas} />}
                 </div>
               </>
             )}
@@ -702,12 +691,14 @@ function RankingPessoas({
   limite = LIMITE_RANKING_MOBILE,
   meuId,
   compacto = false,
+  medalhas,
 }: {
   dados: Dashboard["ranking"];
   inicio?: number;
   limite?: number;
   meuId?: string | null;
   compacto?: boolean;
+  medalhas?: Record<string, MedalhaId[]>;
 }) {
   const [expandido, setExpandido] = useState(false);
   const pessoas = dados.filter((pessoa) => pessoa.copos > 0).slice(inicio);
@@ -730,6 +721,7 @@ function RankingPessoas({
                       você
                     </span>
                   )}
+                  <MedalhasCompactas medalhas={medalhas?.[pessoa.id]} className="ml-1.5" />
                 </p>
                 <p className="wrap-anywhere text-xs text-muted-foreground">{pessoa.area}</p>
               </div>

@@ -77,6 +77,19 @@ export async function avisarRetrospectiva(encerradaEm: string): Promise<EnvioRet
   return { configurado: true, inscritos: inscricoes.length, enviados };
 }
 
+/** Avisa todos os aparelhos inscritos quando a organização lança uma missão relâmpago. */
+export function avisarMissao(texto: string, inicio: string) {
+  const vapid = configuracaoPush();
+  if (!vapid) return;
+  const aviso: Aviso = { titulo: "Missão relâmpago!", mensagem: texto, destino: "/inicio", tag: `missao-${Date.parse(inicio)}` };
+  after(async () => {
+    const inscricoes = await db.listarInscricoesPush();
+    for (let indice = 0; indice < inscricoes.length; indice += 25) {
+      await Promise.allSettled(inscricoes.slice(indice, indice + 25).map((inscricao) => entregar(inscricao, aviso, vapid)));
+    }
+  });
+}
+
 const HORA_MS = 60 * 60 * 1000;
 
 function primeiroNome(nome: string) {

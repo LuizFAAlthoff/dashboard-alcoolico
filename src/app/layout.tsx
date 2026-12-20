@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
+import { MissaoRelampago } from "@/components/MissaoRelampago";
 import { CapturarInstalacao } from "@/lib/instalacao-app";
 import "./globals.css";
 
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="pt-BR" className={`${geistSans.variable} ${geistMono.variable} ${bricolage.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <CapturarInstalacao />
+        <MissaoRelampago />
         {children}
       </body>
     </html>

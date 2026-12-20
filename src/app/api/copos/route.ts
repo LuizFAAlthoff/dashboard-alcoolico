@@ -1,5 +1,6 @@
 import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { createHash, randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { COOLDOWN_SEGUNDOS, estimarVolume, NIVEIS_COPO, type NivelCopo } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos, salvarFoto } from "@/lib/fotos";
@@ -28,6 +29,23 @@ async function confirmar(copo: Copo) {
     total: painel.ranking[idx]?.copos ?? 0,
     posicao: idx >= 0 ? idx + 1 : null,
   });
+}
+
+/**
+ * O app já envia JPEG de até 900 px; só refaz a imagem quando chega algo fora do padrão
+ * (PNG/HEIC, foto enorme, metadados com localização), para manter o Blob leve.
+ */
+async function normalizarSelfie(foto: Blob): Promise<Blob | null> {
+  const bytes = Buffer.from(await foto.arrayBuffer());
+  const meta = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata().catch(() => null);
+  if (!meta?.width || !meta.height) return null;
+  if (meta.format === "jpeg" && Math.max(meta.width, meta.height) <= 1280 && !meta.exif && bytes.length <= 450_000) {
+    return new Blob([new Uint8Array(bytes)], { type: "image/jpeg" });
+  }
+  const saida = await sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
+    .resize({ width: 1080, height: 1080, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 80, mozjpeg: true }).toBuffer().catch(() => null);
+  return saida ? new Blob([new Uint8Array(saida)], { type: "image/jpeg" }) : null;
 }
 
 async function descartarFoto(chave: string) {
@@ -76,7 +94,9 @@ async function _POST(req: Request) {
     if (limpa.length > 0) legenda = limpa;
   }
 
-  const chave = await salvarFoto(foto);
+  const normalizada = await normalizarSelfie(foto);
+  if (!normalizada) return Response.json({ erro: "Não foi possível abrir a foto. Tire outra selfie." }, { status: 400 });
+  const chave = await salvarFoto(normalizada);
   let copo: Copo | null;
   try {
     copo = await db.registrarCopo({ id, participanteId: eu.id, foto: chave, legenda, volumeMl });
@@ -101,4 +121,20 @@ async function _POST(req: Request) {
     Response.json({ erro: "O registro não foi concluído. Tente novamente." }, { status: 409 });
 }
 
+/** DELETE /api/copos?id=…: o autor apaga a selfie do copo. O registro continua no estoque e no ranking. */
+async function _DELETE(req: Request) {
+  const token = req.headers.get("x-token") ?? "";
+  const eu = token ? await db.participantePorToken(token) : null;
+  if (!eu) return Response.json({ erro: "Entre na festa para excluir sua foto." }, { status: 401 });
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  if (!id || id.length > 128) return Response.json({ erro: "Selecione a foto." }, { status: 400 });
+  const copo = await db.copoPorId(id);
+  if (!copo) return Response.json({ erro: "Este copo não existe mais." }, { status: 404 });
+  if (copo.participanteId !== eu.id) return Response.json({ erro: "Você só pode excluir as suas fotos." }, { status: 403 });
+  const chave = await db.removerFotoCopo(id, eu.id);
+  if (chave) await descartarFoto(chave);
+  return Response.json({ ok: true });
+}
+
 export const POST = comAcessoEvento(_POST);
+export const DELETE = comAcessoEvento(_DELETE);

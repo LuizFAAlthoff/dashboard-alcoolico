@@ -18,6 +18,47 @@ const dirLocal = process.env.CHOPP_DATA_DIR
 /** Na Vercel o disco é somente leitura: sem Blob configurado, não há onde guardar as fotos. */
 export const fotosConfiguradas = usandoBlob || !process.env.VERCEL;
 
+/**
+ * Cache em memória por instância (LRU por bytes). No plano Hobby o Blob tem cota baixa de
+ * leituras (simple operations): cada foto deve sair do Blob o mínimo de vezes possível.
+ * A foto recém-enviada já entra no cache, então as primeiras visualizações nem tocam o Blob.
+ */
+class CacheBytes {
+  private itens = new Map<string, Uint8Array<ArrayBuffer>>();
+  private total = 0;
+  constructor(private limite: number) {}
+  ler(chave: string) {
+    const valor = this.itens.get(chave);
+    if (valor) {
+      this.itens.delete(chave);
+      this.itens.set(chave, valor);
+    }
+    return valor;
+  }
+  gravar(chave: string, valor: Uint8Array<ArrayBuffer>) {
+    if (valor.byteLength > this.limite / 4) return;
+    this.apagar(chave);
+    this.itens.set(chave, valor);
+    this.total += valor.byteLength;
+    for (const [antiga, bytes] of this.itens) {
+      if (this.total <= this.limite) break;
+      this.itens.delete(antiga);
+      this.total -= bytes.byteLength;
+    }
+  }
+  apagar(prefixo: string) {
+    for (const [chave, bytes] of this.itens) {
+      if (chave === prefixo || chave.startsWith(`${prefixo}?`)) {
+        this.itens.delete(chave);
+        this.total -= bytes.byteLength;
+      }
+    }
+  }
+}
+const cacheOriginais = new CacheBytes(48 * 1024 * 1024);
+/** Miniaturas já convertidas (chave + "?tamanho"), para não rodar o sharp de novo. */
+export const cacheMiniaturas = new CacheBytes(24 * 1024 * 1024);
+
 const chaveValida = (chave: string) => /^selfies\/[\w-]+\.jpg$/.test(chave);
 
 // O store pode ter sido criado como privado (recomendado) ou público. Tentamos o modo
@@ -29,12 +70,14 @@ const ordemAcesso = (): Acesso[] =>
 
 export async function salvarFoto(dados: Blob): Promise<string> {
   const chave = `selfies/${Date.now()}-${randomUUID()}.jpg`;
+  const bytes = new Uint8Array(await dados.arrayBuffer());
   if (usandoBlob) {
     let primeiroErro: unknown;
     for (const access of ordemAcesso()) {
       try {
-        await put(chave, dados, { access, contentType: "image/jpeg", addRandomSuffix: false });
+        await put(chave, Buffer.from(bytes), { access, contentType: "image/jpeg", addRandomSuffix: false });
         acessoBlob = access;
+        cacheOriginais.gravar(chave, bytes);
         return chave;
       } catch (e) {
         primeiroErro ??= e;
@@ -45,19 +88,24 @@ export async function salvarFoto(dados: Blob): Promise<string> {
   }
   if (!fotosConfiguradas) throw new Error("Armazenamento de fotos não configurado (conecte um Blob store ao projeto).");
   await fs.mkdir(path.join(dirLocal, "selfies"), { recursive: true });
-  await fs.writeFile(path.join(dirLocal, chave), Buffer.from(await dados.arrayBuffer()));
+  await fs.writeFile(path.join(dirLocal, chave), bytes);
+  cacheOriginais.gravar(chave, bytes);
   return chave;
 }
 
-export async function lerFoto(chave: string): Promise<ReadableStream | Uint8Array<ArrayBuffer> | null> {
+export async function lerFoto(chave: string): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!chaveValida(chave)) return null;
+  const emCache = cacheOriginais.ler(chave);
+  if (emCache) return emCache;
   if (usandoBlob) {
     for (const access of ordemAcesso()) {
       try {
         const r = await get(chave, { access });
         if (r?.stream) {
           acessoBlob = access;
-          return r.stream;
+          const bytes = new Uint8Array(await new Response(r.stream).arrayBuffer());
+          cacheOriginais.gravar(chave, bytes);
+          return bytes;
         }
       } catch (e) {
         console.error(`[fotos] get com access=${access} falhou:`, e);
@@ -66,7 +114,9 @@ export async function lerFoto(chave: string): Promise<ReadableStream | Uint8Arra
     return null;
   }
   try {
-    return new Uint8Array(await fs.readFile(path.join(dirLocal, chave)));
+    const bytes = new Uint8Array(await fs.readFile(path.join(dirLocal, chave)));
+    cacheOriginais.gravar(chave, bytes);
+    return bytes;
   } catch {
     return null;
   }
@@ -75,6 +125,10 @@ export async function lerFoto(chave: string): Promise<ReadableStream | Uint8Arra
 export async function apagarFotos(chaves: string[]): Promise<void> {
   const validas = chaves.filter(chaveValida);
   if (!validas.length) return;
+  for (const chave of validas) {
+    cacheOriginais.apagar(chave);
+    cacheMiniaturas.apagar(chave);
+  }
   if (usandoBlob) {
     for (let i = 0; i < validas.length; i += 500) await del(validas.slice(i, i + 500));
   } else {

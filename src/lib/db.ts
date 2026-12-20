@@ -62,11 +62,22 @@ interface Banco {
   existeAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<boolean>;
   apagarCopo(id: string): Promise<Copo | null>;
   apagarMensagem(id: string): Promise<MensagemFeed | null>;
+  /** O próprio participante remove a selfie de um copo; o copo continua contando. Devolve a chave apagada. */
+  removerFotoCopo(id: string, participanteId: string): Promise<string | null>;
   apagarParticipante(id: string): Promise<string[] | null>;
   limparDados(manterPerfis: boolean): Promise<string[]>; // devolve as chaves das fotos apagadas
   encerrarFesta(): Promise<{ encerradaEm: string; novo: boolean }>;
   ajustes(): Promise<Ajustes>;
   salvarAjustes(a: Partial<Ajustes>): Promise<Ajustes>;
+}
+
+function lerMissao(valor: string): Ajustes["missao"] {
+  try {
+    const missao = JSON.parse(valor) as Ajustes["missao"];
+    return missao && typeof missao.texto === "string" && typeof missao.fim === "string" ? missao : null;
+  } catch {
+    return null;
+  }
 }
 
 const novoToken = () => randomBytes(24).toString("base64url");
@@ -443,6 +454,16 @@ function bancoPostgres(url: string): Banco {
       ]);
       return removidas[0] ? toM(removidas[0] as LinhaM) : null;
     },
+    async removerFotoCopo(id, participanteId) {
+      await migrar();
+      const [, removidas] = await sql.transaction([
+        sql`UPDATE participantes SET foto_perfil_copo_id = NULL WHERE id = ${participanteId} AND foto_perfil_copo_id = ${id}`,
+        sql`UPDATE copos c SET foto = NULL, foto_oculta = FALSE
+          FROM (SELECT id, foto FROM copos WHERE id = ${id} AND participante_id = ${participanteId} AND foto IS NOT NULL FOR UPDATE) antigo
+          WHERE c.id = antigo.id RETURNING antigo.foto`,
+      ]);
+      return (removidas as { foto: string }[])[0]?.foto ?? null;
+    },
     async apagarParticipante(id) {
       await migrar();
       const [, , registros, publicacoes, perfis] = await sql.transaction([
@@ -475,7 +496,7 @@ function bancoPostgres(url: string): Banco {
         sql`DELETE FROM copos c RETURNING CASE WHEN ${manterPerfis} AND EXISTS (
           SELECT 1 FROM participantes p WHERE p.foto_perfil = c.foto
         ) THEN NULL ELSE c.foto END AS foto`,
-        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm')`,
+        sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm', 'missao')`,
         ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
       const rows = [...registros, ...publicacoes, ...perfis] as { foto: string | null }[];
@@ -500,6 +521,7 @@ function bancoPostgres(url: string): Banco {
         if (r.chave === "encerradaEm") a.encerradaEm = iso(r.valor);
         if (r.chave === "copoMl" || r.chave === "estoqueLitros") a[r.chave] = Number(r.valor);
         if (r.chave === "inicioContagem" || r.chave === "fimContagem") a[r.chave] = r.valor;
+        if (r.chave === "missao") a.missao = lerMissao(r.valor);
       }
       return a;
     },
@@ -513,7 +535,7 @@ function bancoPostgres(url: string): Banco {
           ) WHERE volume_ml IS NULL`,
         ]),
         ...Object.entries(novos).map(([chave, valor]) => sql`
-          INSERT INTO ajustes (chave, valor) VALUES (${chave}, ${String(valor)})
+          INSERT INTO ajustes (chave, valor) VALUES (${chave}, ${typeof valor === "object" ? JSON.stringify(valor) : String(valor)})
           ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`),
       ]);
       return this.ajustes();
@@ -774,6 +796,17 @@ function bancoLocal(): Banco {
         d.reacoes = d.reacoes.filter((r) => r.alvoTipo !== "mensagem" || r.alvoId !== id);
         return mensagem;
       }),
+    removerFotoCopo: (id, participanteId) =>
+      alterar((d) => {
+        const copo = d.copos.find((c) => c.id === id && c.participanteId === participanteId && c.foto);
+        if (!copo?.foto) return null;
+        const chave = copo.foto;
+        copo.foto = null;
+        copo.fotoOculta = false;
+        const perfil = d.participantes.find((p) => p.id === participanteId);
+        if (perfil?.fotoPerfilCopoId === id) perfil.fotoPerfilCopoId = null;
+        return chave;
+      }),
     apagarParticipante: (id) =>
       alterar((d) => {
         const perfil = d.participantes.find((p) => p.id === id);
@@ -814,6 +847,7 @@ function bancoLocal(): Banco {
         delete d.lembretePush;
         delete d.ajustes.reservaLiberada;
         delete d.ajustes.encerradaEm;
+        delete d.ajustes.missao;
         return fotos.filter((f): f is string => !!f && !preservadas.has(f));
       }),
     encerrarFesta: () =>
@@ -841,7 +875,49 @@ function bancoLocal(): Banco {
 // ----------------------------------------------------------------
 
 const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
-export const db: Banco = url ? bancoPostgres(url) : bancoLocal();
+
+/**
+ * Leituras pesadas (feed completo e ajustes) ficam memorizadas por um instante em cada
+ * instância. Dezenas de celulares atualizam o painel e o feed a cada poucos segundos: as
+ * requisições simultâneas passam a compartilhar a mesma consulta. Qualquer escrita nesta
+ * instância descarta a memória, então quem acabou de registrar vê o próprio registro.
+ */
+const MEMORIA_MS = 1500;
+const LEITURAS_MEMORIZADAS = new Set(["listarFeed", "ajustes", "tudo"]);
+const SOMENTE_LEITURA = new Set([
+  "participantePorToken", "participantePorNomeArea", "listarInscricoesPush", "ultimoCopo", "copoPorId",
+  "selfieOculta", "mensagemPorId", "ultimaMensagem", "reacoesDoAlvo", "existeAlvo",
+]);
+function comMemoria(banco: Banco): Banco {
+  const memoria = new Map<string, { ate: number; valor: Promise<unknown> }>();
+  return new Proxy(banco, {
+    get(alvo, nome, receptor) {
+      const original = Reflect.get(alvo, nome, receptor);
+      if (typeof nome !== "string" || typeof original !== "function") return original;
+      if (LEITURAS_MEMORIZADAS.has(nome)) {
+        return () => {
+          const atual = memoria.get(nome);
+          if (atual && atual.ate > Date.now()) return atual.valor;
+          const valor = (original as () => Promise<unknown>).call(alvo);
+          memoria.set(nome, { ate: Date.now() + MEMORIA_MS, valor });
+          valor.catch(() => memoria.delete(nome));
+          return valor;
+        };
+      }
+      if (SOMENTE_LEITURA.has(nome)) return original.bind(alvo);
+      return async (...args: unknown[]) => {
+        memoria.clear();
+        try {
+          return await original.apply(alvo, args);
+        } finally {
+          memoria.clear();
+        }
+      };
+    },
+  });
+}
+
+export const db: Banco = comMemoria(url ? bancoPostgres(url) : bancoLocal());
 export const usandoPostgres = !!url;
 /** Na Vercel o disco é somente leitura: sem Postgres, nada consegue ser gravado. */
 export const bancoConfigurado = usandoPostgres || !process.env.VERCEL;

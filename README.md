@@ -24,15 +24,25 @@ Para acessar pelo celular na mesma rede Wi-Fi, inicie o servidor com `npm run de
 | `/` | Cadastro rápido por nome e equipe (escolhida numa lista fechada, definida em `src/lib/equipes.ts`) e aceite do aviso sobre as fotos. O acesso fica salvo no navegador usado para entrar. Depois de entrar, abre `/inicio`. Suporta `?destino=/copo` para abrir a captura após entrar. |
 | `/inicio` | Tela inicial depois do cadastro: um copo pilsner grande mostra o **consumo real**, com uma linha preta no nível atual e uma linha pontilhada cinza no nível do consumo esperado. O botão “Inverter” troca para o consumo esperado, com a linha pontilhada no real. O esperado começa cheio com o estoque e esvazia em linha reta entre o início e o fim da contagem definidos no admin. Embaixo, um relógio de uma volta só mostra o tempo decorrido no ponteiro e o consumo real no anel dourado. |
 | `/dashboard` | No mobile, os totais de copos e litros aparecem antes do barril de estoque, do pódio com selfies, do gráfico acumulado e do consumo por time. No desktop, o estoque ganha duas colunas e o painel tem **Modo telão**. O botão **Registrar copo** fica no centro do rodapé mobile. |
-| `/feed` | Feed ao vivo da festa com selfies, registros, legenda opcional, sete reações ilustradas (Saúde!, Trincando, Embalado, Lenda, Kkkk, Mais uma! e Amei), composer de mensagens no topo e comentários em cada copo. |
+| `/feed` | Feed ao vivo da festa com selfies, registros, legenda opcional, sete reações ilustradas (Saúde!, Trincando, Embalado, Lenda, Kkkk, Mais uma! e Amei), composer de mensagens no topo e comentários em cada copo. Cada pessoa pode excluir os próprios recados, comentários e publicações. No copo de chopp, exclui só a selfie: o copo continua contando no ranking e no estoque. |
 | `/copo` | Câmera frontal ou galeria, prévia, nível do copo e legenda opcional. Com o padrão de 300 ml, **Meio cheio** estima 150 ml, **Normal** 300 ml e **Super cheio** 375 ml. Normal vem selecionado. Cada registro guarda o volume estimado e confirma o total e a posição no ranking. O navegador reduz a foto para JPEG com até 900 px no lado maior. O intervalo entre registros é de 45 segundos e reenviar a mesma selfie após erro de conexão reutiliza o registro. |
 | `/linha-do-tempo` | Tela **Linha do tempo** (aba “Timeline” no celular): selfies por participante ou por time, com número do copo ou nome e horário. As fotos podem ser ampliadas. “Iniciar apresentação” passa todas as selfies da festa em ordem de horário, com fade entre as fotos. Na apresentação, use as setas para navegar, espaço para pausar ou continuar e Esc para sair. |
 | `/perfil` | Resumo pessoal, edição de nome e equipe, compartilhamento do link e carrossel de selfies. Como foto de perfil, a pessoa pode enviar uma imagem ou escolher uma selfie visível do próprio histórico. Ao mudar de equipe, seus copos passam a contar para a nova equipe. No celular, abre pelo avatar no canto superior direito. |
+| `/tv` | Atalho para a TV do local: abre o painel direto no **Modo telão** (Painel, QR Code e fotos em rotação). Use **Tela cheia** no cabeçalho do telão. |
 | `/admin` | Organizador com cadastro autorizado entra por **Meu perfil → Administração**. O acesso por senha também funciona quando configurado. A sessão administrativa dura oito horas. Permite corrigir o volume, moderar o feed, ajustar o estoque e definir o início e o fim da contagem do copo Esperado (padrão: horário da festa). Use **Zerar registros** para preparar a festa mantendo os perfis e seus acessos. Em **Perfis cadastrados**, exclua individualmente as contas de teste. O estoque inicial padrão é de **50 L**. Use **Liberar 30 L** quando a reserva for autorizada. |
 
 A festa está prevista para **20/12/2026, das 11h30 às 18h, no horário de Florianópolis**. A previsão de fim do estoque usa o volume dos últimos 60 minutos e considera cinco registros como amostra mínima. Durante a festa, quando o estoque tende a passar do horário de encerramento, o painel indica que deve durar até as 18h.
 
 Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
+
+### Dinâmicas da festa
+
+- **Forecast do barril:** com amostra suficiente, o painel e o início mostram “Nesse ritmo, o chopp acaba às …” ou que o chopp dura até o fim da festa.
+- **Narração no feed:** cards “CHOPP BI informa” calculados a partir dos registros: primeiro copo, metade/1/4/10% do barril, barril seco, viradas na liderança de times e de pessoas (mínimo de 3 copos e 10 minutos entre viradas do mesmo tipo). Nada é gravado no banco: apagar um copo recalcula a narração.
+- **Medalhas:** Early Adopter (primeiro copo), Hidratação em dia (água depois de um chopp), Influencer da Confra (foto com mais reações), Time Completo (time com 2+ pessoas, todas com algum registro) e Saideira (último copo). Aparecem no ranking, no pódio e em **Meu perfil**.
+- **Perguntas temáticas:** foto mais curtida, quem está mais hidratado e quem mais movimentou o feed. No telão, as perguntas alternam a cada 12 segundos.
+- **Missão relâmpago:** em **Administração → Missão relâmpago**, escolha uma missão pronta ou escreva uma e defina a duração. O banner aparece no topo de todas as telas da festa (menos cadastro, admin e retrospectiva) e os aparelhos inscritos recebem uma notificação.
+- **Resumo da Confra:** em **Meu perfil**, **Gerar meu resumo** cria uma imagem (1080 × 1350) com copos, posição, litros, água e medalhas para compartilhar ou baixar.
 
 ## Verificar mudanças
 
@@ -55,6 +65,14 @@ A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão,
 4. Os perfis da organização são autorizados por ID. Para substituir os perfis definidos no código, configure `ADMIN_PARTICIPANT_IDS` com os IDs separados por vírgulas. Para ter também um acesso independente por senha, configure `ADMIN_KEY`. Após mudar as variáveis em **Production**, faça um novo deploy. [Variáveis de ambiente da Vercel](https://vercel.com/docs/environment-variables)
 5. Deixe `EVENT_INVITE_KEY` sem valor para liberar o acesso direto pelo endereço do site. Compartilhe `https://seu-dominio/` no grupo. No computador do telão, abra `/dashboard` e selecione **Modo telão**. O QR abre o mesmo site e encaminha os participantes para o registro de copo depois de entrar.
 6. Abra `/api/saude` e confira `banco`, `bancoConfigurado`, `bancoOk`, `fotos`, `fotosConfiguradas` e `adminAtivo`. Teste entrada pelo link normal e envio de selfie no endereço publicado. Em um banco já usado, confira o estoque inicial no admin, pois os ajustes salvos prevalecem sobre o padrão.
+
+### Desempenho e cotas no dia da festa
+
+- **Fotos:** a chave de cada foto é única, então `/api/fotos/...` responde com cache de um ano. Sem `EVENT_INVITE_KEY`, a CDN da Vercel também guarda a foto e cada imagem sai do Blob uma única vez por tamanho. Cada instância mantém as fotos recentes e as miniaturas em memória, e a foto recém-enviada já entra nesse cache. Isso protege a cota do Blob no plano Hobby (10 mil leituras e 2 mil uploads por mês, com teto de 20 leituras por segundo; ao estourar, o Blob para até o ciclo virar). Confira o uso em **Vercel → Usage → Blob** antes da festa.
+- **Selfie oculta:** some do feed, do painel e da linha do tempo na hora. Uma cópia que já estava na CDN ainda abre por quem tiver o endereço exato da imagem.
+- **Uploads:** o celular já envia JPEG de até 900 px (cerca de 100–150 KB). O servidor só refaz a imagem quando chega algo fora do padrão (PNG/HEIC, foto grande ou com metadados), limitado a 1080 px.
+- **Atualizações automáticas:** o painel atualiza a cada 5 s, o feed a cada 8 s e o início a cada 10 s, e as abas em segundo plano param de atualizar. `/api/dashboard` e `/api/missao` ficam alguns segundos na CDN e a mesma leitura do banco é compartilhada pelas requisições simultâneas de cada instância.
+- **Telão:** pede ao navegador para manter a tela acesa (Screen Wake Lock). Mesmo assim, desative a proteção de tela e a suspensão do computador.
 
 ### Diagnóstico
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, CircleAlert, ImagePlus, MessageSquare, Plus, Send, X } from "lucide-react";
+import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, MessageSquare, Plus, Repeat2, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
@@ -10,6 +10,7 @@ import { IconeReacao } from "@/components/IconesReacoes";
 import { LinkPerfil } from "@/components/LinkPerfil";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { miniaturaFoto } from "@/lib/miniaturas";
@@ -23,11 +24,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { comprimirFoto, ErroResposta, hora, idEnvio, lerResposta, lerToken, num, publicarMomento, useToken } from "@/lib/cliente";
 import { ARQUIVO_TESTES } from "@/lib/arquivo-testes";
 import { contagensVazias, REACOES, ROTULOS_REACAO } from "@/lib/reacoes";
-import type { FeedDados, ItemFeed } from "@/lib/stats";
+import type { EventoFeed, FeedDados, ItemFeed } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type AlvoReacao, type TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const ATUALIZAR_MS = 5000;
+const ATUALIZAR_MS = 8000;
+
+/** O que o próprio participante pode excluir: a selfie de um copo (o copo continua contando) ou uma mensagem sua. */
+export type PedidoExclusao = { tipo: "foto-copo" | "mensagem"; id: string; titulo: string; descricao: string };
 
 export default function FeedPage() {
   const [dados, setDados] = useState<FeedDados | null>(null);
@@ -42,6 +46,8 @@ export default function FeedPage() {
   const [enviandoMsg, setEnviandoMsg] = useState(false);
   const [erroAcao, setErroAcao] = useState("");
   const [popId, setPopId] = useState<string | null>(null);
+  const [exclusao, setExclusao] = useState<PedidoExclusao | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
   const envioRef = useRef(false);
   const dadosRef = useRef<FeedDados | null>(null);
   const token = useToken();
@@ -198,6 +204,27 @@ export default function FeedPage() {
     return true;
   }
 
+  async function confirmarExclusao() {
+    const tokenAtual = lerToken();
+    if (!exclusao || !tokenAtual || excluindo) return;
+    const pedido = exclusao;
+    setExcluindo(true);
+    setErroAcao("");
+    try {
+      const rota = pedido.tipo === "foto-copo" ? "/api/copos" : "/api/feed/mensagens";
+      const resposta = await fetch(`${rota}?id=${encodeURIComponent(pedido.id)}`, { method: "DELETE", headers: { "x-token": tokenAtual } });
+      await lerResposta(resposta);
+      setExclusao(null);
+      setDados(await carregar());
+      setPendentes(null);
+    } catch (erro) {
+      setExclusao(null);
+      setErroAcao(erro instanceof TypeError ? "Confira sua conexão e tente excluir de novo." : (erro as Error).message);
+    } finally {
+      setExcluindo(false);
+    }
+  }
+
   async function alternarReacao(alvoTipo: AlvoReacao, alvoId: string, emoji: TipoReacao) {
     const tokenAtual = lerToken();
     if (!tokenAtual) {
@@ -270,6 +297,15 @@ export default function FeedPage() {
   }
 
   const primeiraFoto = dados?.itens.find((item) => item.foto)?.id;
+  const linhas: ({ tipo: "item"; item: ItemFeed } | { tipo: "evento"; evento: EventoFeed })[] = dados
+    ? [
+        ...dados.itens.map((item) => ({ tipo: "item" as const, item })),
+        ...(dados.eventos ?? []).map((evento) => ({ tipo: "evento" as const, evento })),
+      ].sort((a, b) =>
+        Date.parse(b.tipo === "item" ? b.item.criadoEm : b.evento.criadoEm) - Date.parse(a.tipo === "item" ? a.item.criadoEm : a.evento.criadoEm) ||
+        // No mesmo instante, o evento (ex.: virada) aparece acima do copo que o provocou.
+        (a.tipo === "evento" ? -1 : 0) + (b.tipo === "evento" ? 1 : 0))
+    : [];
   return (
     <main className="mx-auto w-full max-w-[820px] space-y-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
@@ -316,6 +352,12 @@ export default function FeedPage() {
                 </div>
               )}
               <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="icon" disabled={enviandoMsg || preparandoFoto}
+                  aria-label={fotoFeed ? "Trocar foto" : "Adicionar foto"} title={fotoFeed ? "Trocar foto" : "Adicionar foto"}
+                  className="size-11 shrink-0 rounded-full text-primary"
+                  onClick={() => entradaFoto.current?.click()}>
+                  {preparandoFoto ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
+                </Button>
                 <Input
                   id="mensagem-feed"
                   aria-label="Mande um recado para a festa"
@@ -337,11 +379,7 @@ export default function FeedPage() {
                   <span className="hidden sm:inline">Enviar</span>
                 </Button>
               </div>
-              <Button type="button" variant="ghost" size="touch" disabled={enviandoMsg || preparandoFoto}
-                onClick={() => entradaFoto.current?.click()}>
-                {preparandoFoto ? <Spinner aria-hidden="true" /> : <ImagePlus aria-hidden="true" />}
-                {preparandoFoto ? "Preparando foto…" : fotoFeed ? "Trocar foto" : "Adicionar foto"}
-              </Button>
+              {preparandoFoto && <p role="status" className="text-xs text-muted-foreground">Preparando foto…</p>}
               {texto.length > 180 && (
                 <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {texto.length}/240
@@ -376,15 +414,21 @@ export default function FeedPage() {
       {dados ? (
         dados.itens.length ? (
           <ul className="space-y-3.5">
-            {dados.itens.map((item) => (
-              <li key={`${item.tipo}-${item.id}`}>
+            {linhas.map((linha) => linha.tipo === "evento" ? (
+              <li key={`evento-${linha.evento.id}`}>
+                <CardEventoFeed evento={linha.evento} />
+              </li>
+            ) : (
+              <li key={`${linha.item.tipo}-${linha.item.id}`}>
                 <CardItemFeed
-                  item={item}
-                  fotoPrioritaria={item.id === primeiraFoto}
+                  item={linha.item}
+                  fotoPrioritaria={linha.item.id === primeiraFoto}
                   podeInteragir={Boolean(token && !dados.encerradaEm)}
                   popId={popId}
                   aoReagir={alternarReacao}
                   aoComentar={enviarComentario}
+                  meuId={token ? dados.meuId : null}
+                  aoPedirExclusao={setExclusao}
                 />
               </li>
             ))}
@@ -442,12 +486,46 @@ export default function FeedPage() {
         </div>
       )}
 
+      <AlertDialog open={exclusao !== null} onOpenChange={(aberto) => { if (!aberto && !excluindo) setExclusao(null); }}>
+        <AlertDialogContent className="w-[calc(100%-2rem)] motion-reduce:animate-none">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{exclusao?.titulo}</AlertDialogTitle>
+            <AlertDialogDescription>{exclusao?.descricao}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel size="touch" disabled={excluindo}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction size="touch" variant="destructive" disabled={excluindo} onClick={() => void confirmarExclusao()}>
+              {excluindo && <Spinner aria-hidden="true" />} Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <BarraInferior atual="feed" />
     </main>
   );
 }
 
 const semAcao = async () => false;
+
+const ICONES_EVENTO = { primeiro: Beer, estoque: Gauge, "virada-time": Repeat2, lider: Crown } as const;
+
+/** Narração automática da festa (primeiro copo, marcos do barril e viradas no ranking). */
+function CardEventoFeed({ evento }: { evento: EventoFeed }) {
+  const Icone = ICONES_EVENTO[evento.tipo];
+  return (
+    <article aria-label="Narração da festa" className="flex items-center gap-3 rounded-xl border border-dashed border-cerveja/70 bg-cerveja/10 px-3.5 py-2.5">
+      <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-cerveja/30 text-primary">
+        <Icone className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold tracking-wide text-primary uppercase">CHOPP BI informa</p>
+        <p className="wrap-anywhere text-sm/5 font-semibold">{evento.texto}</p>
+      </div>
+      <time dateTime={evento.criadoEm} className="shrink-0 text-xs text-muted-foreground tabular-nums">{hora(evento.criadoEm)}</time>
+    </article>
+  );
+}
 
 /**
  * Posts dos testes feitos antes da festa, guardados no código (src/lib/arquivo-testes.ts).
@@ -495,7 +573,11 @@ function CardItemFeed({
   popId,
   aoReagir,
   aoComentar,
+  meuId = null,
+  aoPedirExclusao,
 }: {
+  meuId?: string | null;
+  aoPedirExclusao?: (pedido: PedidoExclusao) => void;
   item: ItemFeed;
   fotoPrioritaria: boolean;
   podeInteragir: boolean;
@@ -531,6 +613,17 @@ function CardItemFeed({
       setEnviandoComent(false);
     }
   }
+
+  const meu = !arquivado && meuId !== null && item.participanteId === meuId;
+  const pedidoExclusao: PedidoExclusao | null = !meu ? null : item.tipo === "copo"
+    ? item.foto
+      ? { tipo: "foto-copo", id: item.id, titulo: "Excluir minha foto?", descricao: `A selfie do copo #${num(item.n)} sai do feed, do painel e da linha do tempo. O copo continua contando no ranking e no estoque.` }
+      : null
+    : {
+        tipo: "mensagem", id: item.id,
+        titulo: item.tipoPublicacao ? "Excluir minha publicação?" : "Excluir meu recado?",
+        descricao: item.foto ? "A publicação e a foto saem do feed de forma definitiva." : "A publicação sai do feed de forma definitiva.",
+      };
 
   const autor = (
     <>
@@ -570,6 +663,12 @@ function CardItemFeed({
             {item.tipo === "copo" ? `Copo #${num(item.n)}` : item.tipoPublicacao === "foto" ? "Foto" : item.tipoPublicacao ? TIPOS_PUBLICACAO[item.tipoPublicacao] : "Recado"}
           </span>
           <time dateTime={item.criadoEm}>{arquivado ? dataHora(item.criadoEm) : hora(item.criadoEm)}</time>
+          {pedidoExclusao && aoPedirExclusao && (
+            <Button type="button" size="icon" variant="ghost" aria-label={pedidoExclusao.titulo.replace("?", "")}
+              className="-mr-1.5 size-9 text-muted-foreground hover:text-error" onClick={() => aoPedirExclusao(pedidoExclusao)}>
+              <Trash2 className="size-4" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </CardHeader>
 
@@ -647,11 +746,20 @@ function CardItemFeed({
               <ul className="space-y-1.5">
                 {item.comentarios.map((c) => (
                   <li key={c.id} className="rounded-lg bg-background/60 px-3 py-2 text-sm">
-                    <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-foreground">{c.nome}</span>
-                      <time dateTime={c.criadoEm} className="text-[11px] text-muted-foreground tabular-nums">
-                        {hora(c.criadoEm)}
-                      </time>
+                      <span className="flex items-center gap-1">
+                        <time dateTime={c.criadoEm} className="text-[11px] text-muted-foreground tabular-nums">
+                          {hora(c.criadoEm)}
+                        </time>
+                        {!arquivado && meuId !== null && c.participanteId === meuId && aoPedirExclusao && (
+                          <Button type="button" size="icon" variant="ghost" aria-label="Excluir meu comentário"
+                            className="-my-1.5 -mr-2 size-9 text-muted-foreground hover:text-error"
+                            onClick={() => aoPedirExclusao({ tipo: "mensagem", id: c.id, titulo: "Excluir meu comentário?", descricao: "O comentário sai do feed de forma definitiva." })}>
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </span>
                     </div>
                     <p className="wrap-anywhere text-muted-foreground">{c.texto}</p>
                   </li>
