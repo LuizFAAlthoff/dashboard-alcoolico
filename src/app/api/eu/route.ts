@@ -9,14 +9,14 @@ import { TIPOS_REGISTRO, type FotoPublicada, type Participante, type SelfiePerfi
 
 async function responderPerfil(eu: Participante) {
   const [{ participantes, copos, mensagens, reacoes }, ajustes] = await Promise.all([db.listarFeed(), db.ajustes()]);
-  const painel = calcularDashboard(participantes, copos, ajustes);
+  const painel = calcularDashboard(participantes, copos, ajustes, mensagens);
   const social = calcularSocial(participantes, copos, mensagens, reacoes);
   const minhasPublicacoes = mensagens.filter((m) => m.participanteId === eu.id);
   const idx = painel.ranking.findIndex((r) => r.id === eu.id);
   const minhaLinha = idx >= 0 ? painel.ranking[idx] : null;
-  const posicao = minhaLinha && minhaLinha.copos > 0 ? idx + 1 : null;
+  const posicao = minhaLinha && minhaLinha.bebidas > 0 ? idx + 1 : null;
 
-  const areasComCopos = painel.areas.filter((a) => a.copos > 0);
+  const areasComCopos = painel.areas.filter((a) => a.bebidas > 0);
   const minhaAreaChave = chaveArea(eu.area);
   const idxArea = areasComCopos.findIndex((a) => chaveArea(a.area) === minhaAreaChave);
   const posicaoArea = idxArea >= 0 ? idxArea + 1 : null;
@@ -93,7 +93,7 @@ async function _PATCH(req: Request) {
     const resultado = await db.editarTipoFoto(id, eu.id, tipo as TipoRegistro);
     if (resultado === "encerrada") return festaEncerrada();
     if (resultado === "ausente") return Response.json({ erro: "Essa foto não está disponível no seu perfil." }, { status: 404 });
-    if (resultado === "mudouChopp") avisarMudancaPodio();
+    avisarMudancaPodio();
     const atualizado = await db.participantePorToken(token);
     return atualizado ? responderPerfil(atualizado) : Response.json({ erro: "Participante não encontrado." }, { status: 404 });
   }

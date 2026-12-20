@@ -6,11 +6,12 @@ import { IconeCopos, IconeTime, IconeTimePorPessoa, IconeUltimaHora } from "@/co
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { num } from "@/lib/cliente";
 import type { Dashboard } from "@/lib/stats";
+import { ordenarTimes } from "./consumo-times";
 
 type Resposta = { destaque: string; detalhe: string } | null;
 export type Pergunta = { id: string; texto: string; icone: ReactNode; responder: (dados: Dashboard) => Resposta; semResposta: string };
 
-const copos = (n: number) => `${num(n)} ${n === 1 ? "copo" : "copos"}`;
+const bebidas = (n: number) => `${num(n)} ${n === 1 ? "bebida" : "bebidas"}`;
 const plural = (n: number, um: string, varios: string) => `${num(n)} ${n === 1 ? um : varios}`;
 const iconeSocial = (icone: ReactNode) => (
   <span className="grid size-7 place-items-center rounded-full bg-cerveja/30 text-primary [&_svg]:size-4!">{icone}</span>
@@ -22,38 +23,36 @@ export const PERGUNTAS: Pergunta[] = [
     texto: "Quem bebeu mais na festa?",
     icone: <IconeCopos />,
     responder: ({ ranking }) => {
-      const lider = ranking.find((p) => p.copos > 0);
-      return lider ? { destaque: lider.nome, detalhe: `${copos(lider.copos)} · ${num(lider.litros, 1)} L` } : null;
+      const lider = ranking.find((p) => p.bebidas > 0);
+      return lider ? { destaque: lider.nome, detalhe: bebidas(lider.bebidas) } : null;
     },
-    semResposta: "Ninguém registrou copos ainda.",
+    semResposta: "Ninguém registrou chopp ou drink ainda.",
   },
   {
     id: "time-total",
     texto: "Qual time bebeu mais?",
     icone: <IconeTime />,
     responder: ({ areas }) => {
-      // A lista vem ordenada pela média; aqui a pergunta é pelo total.
-      const time = [...areas].sort((a, b) => b.copos - a.copos)[0];
-      if (!time?.copos) return null;
-      return { destaque: time.area, detalhe: `${copos(time.copos)} · ${num(time.litros, 1)} L` };
+      const time = ordenarTimes(areas, "bebidas")[0];
+      return time ? { destaque: time.area, detalhe: bebidas(time.bebidas) } : null;
     },
-    semResposta: "Nenhum time registrou copos ainda.",
+    semResposta: "Nenhum time registrou chopp ou drink ainda.",
   },
   {
     id: "time-media",
     texto: "Qual time bebeu mais por pessoa?",
     icone: <IconeTimePorPessoa />,
     responder: ({ destaques: { areaMaisSedenta: time } }) =>
-      time ? { destaque: time.area, detalhe: `${num(time.mediaPorPessoa, 1)} ${Math.round(time.mediaPorPessoa * 10) === 10 ? "copo" : "copos"} por pessoa` } : null,
-    semResposta: "Nenhum time registrou copos ainda.",
+      time ? { destaque: time.area, detalhe: `${num(time.mediaBebidasPorPessoa, 1)} ${Math.round(time.mediaBebidasPorPessoa * 10) === 10 ? "bebida" : "bebidas"} por pessoa` } : null,
+    semResposta: "Nenhum time registrou chopp ou drink ainda.",
   },
   {
     id: "ultima-hora",
     texto: "Quem mais bebeu na última hora?",
     icone: <IconeUltimaHora />,
     responder: ({ destaques: { embalado } }) =>
-      embalado ? { destaque: embalado.nome, detalhe: `${copos(embalado.naJanela)} na última hora` } : null,
-    semResposta: "Ninguém registrou copos na última hora.",
+      embalado ? { destaque: embalado.nome, detalhe: `${bebidas(embalado.naJanela)} na última hora` } : null,
+    semResposta: "Ninguém registrou chopp ou drink na última hora.",
   },
   {
     id: "foto-curtida",

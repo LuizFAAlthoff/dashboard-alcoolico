@@ -36,6 +36,7 @@ import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
 import { ApresentacaoTelao } from "./ApresentacaoTelao";
 import { PerguntasTematicas } from "./PerguntasTematicas";
+import { ordenarTimes, ROTULOS_CONSUMO_TIMES, type MetricaTimes } from "./consumo-times";
 import { cn } from "@/lib/utils";
 
 const GraficoConsumo = dynamic(() => import("./GraficoConsumo"), { ssr: false, loading: EspacoGrafico });
@@ -67,6 +68,7 @@ export default function Painel() {
   const [semConvite, setSemConvite] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [modoTelao, setModoTelao] = useState(false);
+  const [metricaTimes, setMetricaTimes] = useState<MetricaTimes>("bebidas");
   const fullscreenAtivo = useRef(false);
   const token = useToken();
   const meuId = perfil?.token === token ? perfil?.id : undefined;
@@ -278,7 +280,7 @@ export default function Painel() {
                     </h2>
                   </CardHeader>
                   <CardContent>
-                    <RankingAreas dados={dados.areas} compacto={modoTelao} />
+                    <RankingAreas dados={dados.areas} metrica={metricaTimes} selecionar={setMetricaTimes} compacto={modoTelao} />
                   </CardContent>
                 </Card>
 
@@ -315,7 +317,7 @@ export default function Painel() {
                 <h2 id="areas-mobile" className="text-lg leading-6 font-semibold tracking-tight">Consumo por time</h2>
               </CardHeader>
               <CardContent>
-                <RankingAreas dados={dados.areas} />
+                <RankingAreas dados={dados.areas} metrica={metricaTimes} selecionar={setMetricaTimes} />
               </CardContent>
             </Card>
             <GenerosMobile dados={dados.generos} />
@@ -493,7 +495,7 @@ const FILTROS_GENERO: { valor: FiltroGenero; rotulo: string }[] = [
 function PodioMobile({ dados, meuId, medalhas }: { dados: Dashboard["ranking"]; meuId?: string; medalhas?: Record<string, MedalhaId[]> }) {
   const [expandido, setExpandido] = useState(false);
   const [filtro, setFiltro] = useState<FiltroGenero>("todos");
-  const pessoas = dados.filter((p) => p.copos > 0 && (filtro === "todos" || p.genero === filtro));
+  const pessoas = dados.filter((p) => p.bebidas > 0 && (filtro === "todos" || p.genero === filtro));
   const minhaPosicao = pessoas.findIndex((p) => p.id === meuId) + 1;
   const titulo = filtro === "todos" ? "Pódio da festa" : `Pódio ${ROTULO_GENERO[filtro].toLowerCase()}`;
 
@@ -524,8 +526,8 @@ function PodioMobile({ dados, meuId, medalhas }: { dados: Dashboard["ranking"]; 
                     />
                     <p className="mt-1.5 line-clamp-2 wrap-anywhere text-xs/4 font-semibold sm:text-sm/4">{pessoa.nome}</p>
                     <p className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums sm:text-xs">
-                      <strong className="font-semibold text-foreground">{num(pessoa.copos)}</strong>{" "}
-                      {pessoa.copos === 1 ? "copo" : "copos"} · {num(pessoa.litros, 1)} L
+                      <strong className="font-semibold text-foreground">{num(pessoa.bebidas)}</strong>{" "}
+                      {pessoa.bebidas === 1 ? "bebida" : "bebidas"}
                     </p>
                     <MedalhasCompactas medalhas={medalhas?.[pessoa.id]} className="mt-0.5 justify-center" />
                     {souEu && <p className="text-[11px] font-medium text-primary">Você</p>}
@@ -759,8 +761,8 @@ function RankingPessoas({
   medalhas?: Record<string, MedalhaId[]>;
 }) {
   const [expandido, setExpandido] = useState(false);
-  const pessoas = dados.filter((pessoa) => pessoa.copos > 0).slice(inicio);
-  if (!pessoas.length) return <Vazio>Nenhum participante registrou copos ainda.</Vazio>;
+  const pessoas = dados.filter((pessoa) => pessoa.bebidas > 0).slice(inicio);
+  if (!pessoas.length) return <Vazio>Nenhum participante registrou chopp ou drink ainda.</Vazio>;
 
   return (
     <>
@@ -797,7 +799,7 @@ function RankingPessoas({
               )}
             >
               <span className="text-center font-display text-base font-bold text-muted-foreground tabular-nums">{posicao + 1}</span>
-              {pessoa.foto ? (
+              {pessoa.selfie ? (
                 <Link
                   href={`/linha-do-tempo#participante-${pessoa.id}`}
                   className="min-w-0 rounded-md hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -809,9 +811,9 @@ function RankingPessoas({
               )}
               <div className="text-right tabular-nums">
                 <p className="text-sm font-semibold leading-tight">
-                  {num(pessoa.copos)} <span className="sr-only">{pessoa.copos === 1 ? "copo" : "copos"}</span>
+                  {num(pessoa.bebidas)} <span className="text-xs font-normal text-muted-foreground">{pessoa.bebidas === 1 ? "bebida" : "bebidas"}</span>
                 </p>
-                <p className="text-xs text-muted-foreground">{num(pessoa.litros, 1)} L</p>
+                <p className="text-xs text-muted-foreground">{num(pessoa.litros, 1)} L de chopp</p>
               </div>
             </li>
           );
@@ -832,14 +834,28 @@ function RankingPessoas({
   );
 }
 
-function RankingAreas({ dados, compacto = false }: { dados: Dashboard["areas"]; compacto?: boolean }) {
+function RankingAreas({ dados, metrica, selecionar, compacto = false }: {
+  dados: Dashboard["areas"];
+  metrica: MetricaTimes;
+  selecionar: (metrica: MetricaTimes) => void;
+  compacto?: boolean;
+}) {
   const [expandido, setExpandido] = useState(false);
-  const areas = dados.filter((area) => area.copos > 0);
+  const areas = ordenarTimes(dados, metrica);
   const limite = compacto ? 4 : LIMITE_RANKING_MOBILE;
-  if (!areas.length) return <Vazio>Nenhum time registrou copos ainda.</Vazio>;
+  if (!areas.length) return <Vazio>Nenhum time registrou chopp ou drink ainda.</Vazio>;
+  const media = metrica === "mediaBebidasPorPessoa";
 
   return (
     <>
+      <div role="group" aria-label="Visualização do consumo por time" className="mb-2 flex flex-wrap gap-1">
+        {(["bebidas", "mediaBebidasPorPessoa"] as const).map((opcao) => (
+          <Button key={opcao} type="button" size="sm" variant={metrica === opcao ? "secondary" : "ghost"}
+            aria-pressed={metrica === opcao} onClick={() => selecionar(opcao)} className="min-h-10">
+            {ROTULOS_CONSUMO_TIMES[opcao]}
+          </Button>
+        ))}
+      </div>
       <ol className={compacto ? "space-y-1" : "space-y-2.5"}>
         {(expandido ? areas : areas.slice(0, limite)).map((area) => (
           <li key={area.area} className={cn("flex items-center gap-3", compacto ? "min-h-9" : "min-h-10")}>
@@ -847,16 +863,16 @@ function RankingAreas({ dados, compacto = false }: { dados: Dashboard["areas"]; 
               <div className="flex items-baseline justify-between gap-2">
                 <p className="wrap-anywhere text-sm font-medium">{area.area}</p>
                 <p className="shrink-0 text-sm font-semibold tabular-nums">
-                  {num(area.mediaPorPessoa, 1)}{" "}
+                  {num(area[metrica], media ? 1 : 0)}{" "}
                   <span className="text-xs font-normal text-muted-foreground">
-                    por pessoa · {num(area.copos)} {area.copos === 1 ? "copo" : "copos"}, {num(area.pessoas)} {area.pessoas === 1 ? "pessoa" : "pessoas"}
+                    {media ? "por pessoa" : area.bebidas === 1 ? "bebida" : "bebidas"}
                   </span>
                 </p>
               </div>
               <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-secondary ring-1 ring-inset ring-foreground/[0.06]">
                 <div
                   className="h-full rounded-full bg-cerveja"
-                  style={{ width: `${(area.mediaPorPessoa / areas[0].mediaPorPessoa) * 100}%` }}
+                  style={{ width: `${(area[metrica] / areas[0][metrica]) * 100}%` }}
                 />
               </div>
             </div>

@@ -1,4 +1,4 @@
-import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "./config";
+import { DEFAULTS, INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "./config";
 import { ORDEM_MEDALHAS, type MedalhaId } from "./medalhas";
 import { generoDe } from "./genero";
 import { contagensVazias } from "./reacoes";
@@ -37,14 +37,34 @@ function agruparCopos(copos: Copo[]) {
   return porPessoa;
 }
 
+export function ehDrink(mensagem: MensagemFeed) {
+  return mensagem.tipoPublicacao === "drink" && !mensagem.copoId && !mensagem.mensagemId;
+}
+
+type Pontuacao = { bebidas: number; ultimaBebida: string | null; nome: string; id: string };
+
+function compararPontuacao(a: Pontuacao, b: Pontuacao) {
+  return b.bebidas - a.bebidas ||
+    (a.ultimaBebida ?? "").localeCompare(b.ultimaBebida ?? "") ||
+    a.nome.localeCompare(b.nome) || a.id.localeCompare(b.id);
+}
+
 function montarRankingIndividual(
-  participantes: Participante[], porPessoa: Map<string, Copo[]>, copoMl: number, agora: number, inicioJanela: number,
+  participantes: Participante[], porPessoa: Map<string, Copo[]>, mensagens: MensagemFeed[], copoMl: number, agora: number, inicioJanela: number,
   generos?: Ajustes["generos"],
 ) {
+  const drinksPorPessoa = new Map<string, MensagemFeed[]>();
+  for (const drink of mensagens.filter(ehDrink)) {
+    const lista = drinksPorPessoa.get(drink.participanteId) ?? [];
+    lista.push(drink);
+    drinksPorPessoa.set(drink.participanteId, lista);
+  }
   return participantes
     .map((p) => {
       const meus = porPessoa.get(p.id) ?? [];
       const ultimo = meus.at(-1);
+      const drinks = drinksPorPessoa.get(p.id) ?? [];
+      const ultimaBebida = drinks.reduce((ultima, drink) => drink.criadoEm > ultima ? drink.criadoEm : ultima, ultimo?.criadoEm ?? "");
       const comFoto = meus.findLast((c) => c.foto && !c.fotoOculta);
       const selfie = comFoto ? selfiePublica(comFoto) : null;
       return {
@@ -53,24 +73,17 @@ function montarRankingIndividual(
         area: p.area,
         genero: generoDe(p, generos),
         copos: meus.length,
+        drinks: drinks.length,
+        bebidas: meus.length + drinks.length,
         litros: meus.reduce((total, copo) => total + (copo.volumeMl ?? copoMl), 0) / 1000,
         ultimoCopo: ultimo?.criadoEm ?? null,
+        ultimaBebida: ultimaBebida || null,
         foto: fotoPerfilPublica(p, p.fotoPerfilCopoId ? meus.find((copo) => copo.id === p.fotoPerfilCopoId) : undefined) ?? selfie,
         selfie,
-        naJanela: meus.filter((c) => Date.parse(c.criadoEm) >= inicioJanela && Date.parse(c.criadoEm) <= agora).length,
+        naJanela: [...meus, ...drinks].filter((c) => Date.parse(c.criadoEm) >= inicioJanela && Date.parse(c.criadoEm) <= agora).length,
       };
     })
-    .sort(
-      (a, b) =>
-        b.copos - a.copos ||
-        b.litros - a.litros ||
-        (a.ultimoCopo ?? "").localeCompare(b.ultimoCopo ?? "") ||
-        a.nome.localeCompare(b.nome),
-    );
-}
-
-export function calcularRankingIndividual(participantes: Participante[], copos: Copo[], copoMl: number, agora = Date.now()) {
-  return montarRankingIndividual(participantes, agruparCopos(copos), copoMl, agora, agora - JANELA_RITMO_MIN * MIN);
+    .sort(compararPontuacao);
 }
 
 export type Dashboard = ReturnType<typeof calcularDashboard> & { social?: Social };
@@ -79,6 +92,7 @@ export function calcularDashboard(
   participantes: Participante[],
   copos: Copo[],
   ajustes: Ajustes,
+  mensagens: MensagemFeed[],
   agora = Date.now(),
 ) {
   const volumeMl = (c: Copo) => c.volumeMl ?? ajustes.copoMl;
@@ -102,7 +116,8 @@ export function calcularDashboard(
       : null;
   const bebedores = porPessoa.size;
 
-  const ranking = montarRankingIndividual(participantes, porPessoa, ajustes.copoMl, agora, inicioJanela, ajustes.generos);
+  const ranking = montarRankingIndividual(participantes, porPessoa, mensagens, ajustes.copoMl, agora, inicioJanela, ajustes.generos);
+  const rankingPorPessoa = new Map(ranking.map((p) => [p.id, p]));
 
   // ---- Feminino × masculino (média sobre todas as pessoas do grupo, como nos times)
   const generos = (["F", "M"] as const).map((genero) => {
@@ -119,15 +134,16 @@ export function calcularDashboard(
   });
 
   // ---- Por área (agrupa grafias diferentes: "TI", "ti", "T.I.")
-  const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number; volumeMl: number }>();
+  const grupos = new Map<string, { nomes: Map<string, number>; pessoas: number; copos: number; bebidas: number; volumeMl: number }>();
   for (const p of participantes) {
     const k = chaveArea(p.area) || "semarea";
-    const g = grupos.get(k) ?? { nomes: new Map(), pessoas: 0, copos: 0, volumeMl: 0 };
+    const g = grupos.get(k) ?? { nomes: new Map(), pessoas: 0, copos: 0, bebidas: 0, volumeMl: 0 };
     g.nomes.set(p.area, (g.nomes.get(p.area) ?? 0) + 1);
     g.pessoas += 1;
-    const meus = porPessoa.get(p.id) ?? [];
-    g.copos += meus.length;
-    g.volumeMl += somarVolume(meus);
+    const meuRanking = rankingPorPessoa.get(p.id);
+    g.copos += meuRanking?.copos ?? 0;
+    g.bebidas += meuRanking?.bebidas ?? 0;
+    g.volumeMl += somarVolume(porPessoa.get(p.id) ?? []);
     grupos.set(k, g);
   }
   const areas = [...grupos.values()]
@@ -135,11 +151,12 @@ export function calcularDashboard(
       area: [...g.nomes.entries()].sort((a, b) => b[1] - a[1])[0][0],
       pessoas: g.pessoas,
       copos: g.copos,
+      bebidas: g.bebidas,
       litros: g.volumeMl / 1000,
       mediaPorPessoa: g.copos / g.pessoas,
+      mediaBebidasPorPessoa: g.bebidas / g.pessoas,
     }))
-    // Times têm tamanhos muito diferentes: o ranking é pela média de copos por pessoa cadastrada.
-    .sort((a, b) => b.mediaPorPessoa - a.mediaPorPessoa || b.copos - a.copos);
+    .sort((a, b) => b.mediaBebidasPorPessoa - a.mediaBebidasPorPessoa || b.bebidas - a.bebidas);
 
   // ---- Série temporal em baldes de 15 min
   const BALDE = INTERVALO_SERIE_MIN * MIN;
@@ -178,8 +195,8 @@ export function calcularDashboard(
     }));
 
   // ---- Destaques
-  const lider = ranking[0]?.copos ? ranking[0] : null;
-  const areaMaisSedenta = [...areas].filter((a) => a.copos > 0).sort((a, b) => b.mediaPorPessoa - a.mediaPorPessoa)[0] ?? null;
+  const lider = ranking[0]?.bebidas ? ranking[0] : null;
+  const areaMaisSedenta = areas.find((a) => a.bebidas > 0) ?? null;
   const embalado = [...ranking].filter((r) => r.naJanela > 0).sort((a, b) => b.naJanela - a.naJanela)[0] ?? null;
 
   return {
@@ -469,7 +486,7 @@ export function calcularSocial(
   const interacoes = new Map<string, number>();
   for (const m of mensagens) {
     if (m.tipoPublicacao === "agua") somar(aguas, m.participanteId);
-    if (m.tipoPublicacao === "drink") somar(drinks, m.participanteId);
+    if (ehDrink(m)) somar(drinks, m.participanteId);
     if (!m.tipoPublicacao) somar(interacoes, m.participanteId);
   }
 
@@ -521,8 +538,10 @@ export type EventoFeed = {
 };
 
 /** Os 3 primeiros do ranking (IDs, em ordem), com o mesmo critério do ranking individual. */
-export function podioAtual(participantes: Participante[], copos: Copo[], copoMl: number) {
-  return calcularRankingIndividual(participantes, copos, copoMl).filter((p) => p.copos > 0).slice(0, 3).map((p) => p.id);
+export function podioAtual(participantes: Participante[], copos: Copo[], mensagens: MensagemFeed[]) {
+  const agora = Date.now();
+  return montarRankingIndividual(participantes, agruparCopos(copos), mensagens, DEFAULTS.copoMl, agora, agora - JANELA_RITMO_MIN * MIN)
+    .filter((p) => p.bebidas > 0).slice(0, 3).map((p) => p.id);
 }
 
 /**
@@ -549,7 +568,7 @@ export function descreverMudancaPodio(antes: string[], depois: string[], nome: (
   return passou && passou !== quem ? `${nome(quem)} passou ${nome(passou)} e subiu para o ${lugar}!` : `${nome(quem)} subiu para o ${lugar}!`;
 }
 
-const MIN_COPOS_VIRADA = 3;
+const MIN_BEBIDAS_VIRADA = 3;
 const INTERVALO_VIRADA_MS = 10 * MIN;
 const MARCOS_ESTOQUE = [
   { limite: 50, texto: "Metade do barril já foi!" },
@@ -562,9 +581,13 @@ const MARCOS_ESTOQUE = [
  * Narração automática da festa, derivada dos registros (nada é gravado no banco):
  * primeiro copo, marcos do estoque e viradas na liderança de times e pessoas.
  */
-export function calcularEventosFeed(participantes: Participante[], copos: Copo[], ajustes: Ajustes): EventoFeed[] {
+export function calcularEventosFeed(participantes: Participante[], copos: Copo[], ajustes: Ajustes, mensagens: MensagemFeed[]): EventoFeed[] {
   const eventos: EventoFeed[] = [];
-  if (!copos.length) return eventos;
+  const bebidas = [
+    ...copos.map((copo) => ({ ...copo, chopp: true as const })),
+    ...mensagens.filter(ehDrink).map((drink) => ({ ...drink, chopp: false as const })),
+  ].sort((a, b) => a.criadoEm.localeCompare(b.criadoEm) || a.id.localeCompare(b.id));
+  if (!bebidas.length) return eventos;
   const pessoa = new Map(participantes.map((p) => [p.id, p]));
   const nomesTime = new Map<string, Map<string, number>>();
   for (const p of participantes) {
@@ -589,15 +612,15 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
     let lider: string | null = null;
     let anunciado: string | null = null;
     let ultimoAnuncio = -Infinity;
-    return (chave: string, copo: Copo) => {
+    return (chave: string, bebida: { id: string; criadoEm: string }) => {
       const total = (contagem.get(chave) ?? 0) + 1;
       contagem.set(chave, total);
       if (lider === null || (chave !== lider && valor(chave) > valor(lider))) lider = chave;
-      const instante = Date.parse(copo.criadoEm);
+      const instante = Date.parse(bebida.criadoEm);
       if (anunciado === null) {
         anunciado = lider;
-      } else if (lider !== anunciado && total >= MIN_COPOS_VIRADA && instante - ultimoAnuncio >= INTERVALO_VIRADA_MS) {
-        eventos.push({ id: `${tipo}-${copo.id}`, tipo, texto: texto(lider, anunciado), criadoEm: copo.criadoEm });
+      } else if (lider !== anunciado && total >= MIN_BEBIDAS_VIRADA && instante - ultimoAnuncio >= INTERVALO_VIRADA_MS) {
+        eventos.push({ id: `${tipo}-${bebida.id}`, tipo, texto: texto(lider, anunciado), criadoEm: bebida.criadoEm });
         anunciado = lider;
         ultimoAnuncio = instante;
       }
@@ -607,35 +630,35 @@ export function calcularEventosFeed(participantes: Participante[], copos: Copo[]
   const pessoasNoTime = (k: string) => [...(nomesTime.get(k)?.values() ?? [])].reduce((soma, n) => soma + n, 0);
   const contarTime = placar("virada-time", (novo, antigo) => `Virada no ranking: ${nomeTime(novo)} passou ${nomeTime(antigo)}!`, pessoasNoTime);
   // Pódio: toda mudança entre os 3 primeiros vira evento (mesmo critério do ranking).
-  const placarPessoas = new Map<string, { copos: number; litros: number; ultimo: string }>();
+  const placarPessoas = new Map<string, Pontuacao>();
   let podio: string[] = [];
-  function contarPodio(autor: Participante, copo: Copo) {
-    const atual = placarPessoas.get(autor.id) ?? { copos: 0, litros: 0, ultimo: "" };
-    placarPessoas.set(autor.id, { copos: atual.copos + 1, litros: atual.litros + (copo.volumeMl ?? ajustes.copoMl), ultimo: copo.criadoEm });
-    const novo = [...placarPessoas.entries()]
-      .sort(([idA, a], [idB, b]) =>
-        b.copos - a.copos || b.litros - a.litros || a.ultimo.localeCompare(b.ultimo) || nomePessoa(idA).localeCompare(nomePessoa(idB)))
+  function contarPodio(autor: Participante, bebida: typeof bebidas[number]) {
+    const atual = placarPessoas.get(autor.id) ?? { id: autor.id, nome: autor.nome, bebidas: 0, ultimaBebida: null };
+    placarPessoas.set(autor.id, { ...atual, bebidas: atual.bebidas + 1, ultimaBebida: bebida.criadoEm });
+    const novo = [...placarPessoas.values()]
+      .sort(compararPontuacao)
       .slice(0, 3)
-      .map(([id]) => id);
+      .map(({ id }) => id);
     const texto = descreverMudancaPodio(podio, novo, nomePessoa);
-    if (texto) eventos.push({ id: `podio-${copo.id}`, tipo: "podio", texto, criadoEm: copo.criadoEm });
+    if (texto) eventos.push({ id: `podio-${bebida.id}`, tipo: "podio", texto, criadoEm: bebida.criadoEm });
     podio = novo;
   }
 
-  copos.forEach((copo, indice) => {
-    const autor = pessoa.get(copo.participanteId);
+  bebidas.forEach((bebida) => {
+    const autor = pessoa.get(bebida.participanteId);
     if (!autor) return;
-    if (indice === 0) {
-      eventos.push({ id: `primeiro-${copo.id}`, tipo: "primeiro", texto: `${autor.nome} abriu a torneira: primeiro copo da festa!`, criadoEm: copo.criadoEm });
+    if (bebida.chopp && consumidoMl === 0) {
+      eventos.push({ id: `primeiro-${bebida.id}`, tipo: "primeiro", texto: `${autor.nome} abriu a torneira: primeiro copo da festa!`, criadoEm: bebida.criadoEm });
     }
-    contarTime(chaveArea(autor.area) || "semarea", copo);
-    contarPodio(autor, copo);
-    consumidoMl += copo.volumeMl ?? ajustes.copoMl;
+    contarTime(chaveArea(autor.area) || "semarea", bebida);
+    contarPodio(autor, bebida);
+    if (!bebida.chopp) return;
+    consumidoMl += bebida.volumeMl ?? ajustes.copoMl;
     if (estoque > 0) {
       const restante = ((estoque - consumidoMl / 1000) / estoque) * 100;
       while (marco < MARCOS_ESTOQUE.length && restante <= MARCOS_ESTOQUE[marco].limite) {
         const { limite, texto } = MARCOS_ESTOQUE[marco];
-        eventos.push({ id: `estoque-${limite}`, tipo: "estoque", texto, criadoEm: copo.criadoEm });
+        eventos.push({ id: `estoque-${limite}`, tipo: "estoque", texto, criadoEm: bebida.criadoEm });
         marco++;
       }
     }

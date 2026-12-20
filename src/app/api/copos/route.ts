@@ -21,8 +21,8 @@ function aguardar(ultimo: Copo | null) {
 }
 
 async function confirmar(copo: Copo) {
-  const [{ participantes, copos }, ajustes] = await Promise.all([db.tudo(), db.ajustes()]);
-  const painel = calcularDashboard(participantes, copos, ajustes);
+  const [{ participantes, copos, mensagens }, ajustes] = await Promise.all([db.listarFeed(), db.ajustes()]);
+  const painel = calcularDashboard(participantes, copos, ajustes, mensagens);
   const idx = painel.ranking.findIndex((r) => r.id === copo.participanteId);
   return Response.json({
     copo: { ...copo, foto: copo.fotoOculta ? null : copo.foto },

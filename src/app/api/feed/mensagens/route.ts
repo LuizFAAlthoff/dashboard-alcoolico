@@ -3,6 +3,8 @@ import sharp from "sharp";
 import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { db } from "@/lib/db";
 import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
+import { avisarMudancaPodio } from "@/lib/notificacoes";
+import { ehDrink } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type MensagemFeed, type TipoPublicacao } from "@/lib/types";
 
 const COOLDOWN_MENSAGEM_MS = 3000;
@@ -100,6 +102,7 @@ async function _POST(req: Request) {
     return repetida ? confirmar(repetida) : festaEncerrada();
   }
   if (mensagem.foto !== chave) await descartar();
+  if (ehDrink(mensagem)) avisarMudancaPodio();
   return confirmar(mensagem);
 }
 
@@ -116,6 +119,7 @@ async function _DELETE(req: Request) {
   if (!mensagem) return Response.json({ erro: "Esta publicação não existe mais." }, { status: 404 });
   if (mensagem.participanteId !== eu.id) return Response.json({ erro: "Você só pode excluir o que publicou." }, { status: 403 });
   const apagada = await db.apagarMensagem(id);
+  if (apagada && ehDrink(apagada)) avisarMudancaPodio();
   if (apagada?.foto) await apagarFotos([apagada.foto]).catch((erro) => console.error("[feed] falha ao remover foto:", erro));
   return Response.json({ ok: Boolean(apagada) });
 }

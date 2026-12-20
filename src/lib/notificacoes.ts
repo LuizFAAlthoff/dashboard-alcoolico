@@ -89,7 +89,7 @@ export function avisarMissao(texto: string, inicio: string) {
 /**
  * O único aviso automático: mudança no pódio (top 3 do ranking individual), para
  * todos os inscritos. A mesma mudança aparece como narração no feed.
- * Chamado depois de registrar, corrigir ou apagar copos e perfis.
+ * Chamado depois de mudanças em chopps, drinks ou perfis que podem alterar o placar.
  */
 export function avisarMudancaPodio() {
   const vapid = configuracaoPush();

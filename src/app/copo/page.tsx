@@ -440,7 +440,7 @@ export default function Copo() {
                   </label>
                 ))}
               </div>
-              {!contabiliza && <p className="mt-2 text-sm text-muted-foreground">Vai para o feed sem alterar o estoque ou o ranking.</p>}
+              {!contabiliza && <p className="mt-2 text-sm text-muted-foreground">{tipoRegistro === "drink" ? "O drink vale uma bebida no ranking." : "Vai para o feed."}</p>}
             </fieldset>
 
             {foto ? (
