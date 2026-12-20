@@ -10,6 +10,8 @@ const convite = "/api/evento?convite=convite-e2e";
 const admin = { "x-admin-key": "admin-e2e" };
 const selfie = "tests/fixtures/selfie.png";
 const aceiteCadastro = "Aceito os combinados da festa";
+/** JPEG válido de 8 × 8 px: o servidor confere se a selfie abre como imagem. */
+const jpegMinimo = Buffer.from("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwC7AR85f/Z", "base64");
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/api/admin", { headers: admin, data: { acao: "apagarTudo", confirmacao: "APAGAR TUDO" } })).ok()).toBeTruthy();
@@ -63,7 +65,7 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
   const fotoOriginal = new URL(miniatura.pathname, baseURL);
   const respostaMiniatura = await page.request.get(miniatura.href);
   expect(respostaMiniatura.headers()["content-type"]).toBe("image/webp");
-  expect(respostaMiniatura.headers()["cache-control"]).toBe("private, no-store");
+  expect(respostaMiniatura.headers()["cache-control"]).toBe("private, max-age=31536000, immutable");
   expect((await sharp(await respostaMiniatura.body()).metadata()).width).toBe(480);
   const avatar = await page.request.get(`${fotoOriginal.href}?tamanho=avatar`);
   expect(avatar.headers()["content-type"]).toBe("image/webp");
@@ -669,7 +671,7 @@ test("admin exclui um perfil de teste e zera registros mantendo os demais acesso
     const headers = { "x-token": token };
     const resposta = await request.post("/api/copos", {
       headers,
-      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) } },
+      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: jpegMinimo } },
     });
     expect(resposta.ok()).toBeTruthy();
     const { copo } = await resposta.json();
@@ -835,9 +837,9 @@ test("admin corrige volume e visibilidade da selfie e a previsão espera amostra
     })).json();
     const resposta = await request.post("/api/copos", {
       headers: { "x-token": token },
-      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) } },
+      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: jpegMinimo } },
     });
-    expect(resposta.ok()).toBeTruthy();
+    expect(resposta.ok(), await resposta.text()).toBeTruthy();
     const { copo } = await resposta.json();
     return { token, copo };
   };
@@ -970,7 +972,7 @@ test("a mesma selfie retorna o mesmo registro, bloqueia duplicatas e mantém o v
       headers: { "x-token": token, "x-envio-id": id },
       multipart: {
         nivel: "meio",
-        foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) },
+        foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: jpegMinimo },
       },
     });
     const id = randomBytes(16).toString("hex");
@@ -983,7 +985,7 @@ test("a mesma selfie retorna o mesmo registro, bloqueia duplicatas e mantém o v
     expect((await repetido.json()).copo.id).toBe(copo.id);
     expect((await enviar(randomBytes(16).toString("hex"))).status()).toBe(429);
     expect((await visitante.get(`/api/fotos/${copo.foto}`)).status()).toBe(403);
-    expect((await request.get(`/api/fotos/${copo.foto}`)).headers()["cache-control"]).toContain("no-store");
+    expect((await request.get(`/api/fotos/${copo.foto}`)).headers()["cache-control"]).toBe("private, max-age=31536000, immutable");
     expect((await request.get("/api/dashboard").then((resposta) => resposta.json())).kpis.litros).toBeCloseTo(0.15);
 
     await request.post("/api/admin", { headers: admin, data: { acao: "ajustes", copoMl: 400, estoqueLitros: 50 } });
@@ -1317,7 +1319,7 @@ test("participante pode ativar e desativar avisos neste navegador", async ({ pag
 test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da confra", async ({ page, request, baseURL }) => {
   await request.get(convite);
   expect((await request.post("/api/admin", { headers: admin, data: { acao: "ajustes", copoMl: 300, estoqueLitros: 1.2 } })).ok()).toBeTruthy();
-  const foto = { name: "selfie.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+  const foto = { name: "selfie.jpg", mimeType: "image/jpeg", buffer: jpegMinimo };
   const cadastrar = async (nome: string, area: string) =>
     (await (await request.post("/api/participantes", { data: { nome, area } })).json()).token as string;
   const registrar = async (token: string) => {

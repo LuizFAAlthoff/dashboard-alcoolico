@@ -27,7 +27,7 @@ import type { EventoFeed, FeedDados, ItemFeed } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type AlvoReacao, type TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const ATUALIZAR_MS = 5000;
+const ATUALIZAR_MS = 8000;
 
 export default function FeedPage() {
   const [dados, setDados] = useState<FeedDados | null>(null);

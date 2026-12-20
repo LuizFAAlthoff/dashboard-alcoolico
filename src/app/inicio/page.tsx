@@ -19,7 +19,7 @@ import { litrosEsperados } from "@/lib/contagem";
 import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
 
-const ATUALIZAR_MS = 5000;
+const ATUALIZAR_MS = 10_000;
 const RELOGIO_MS = 10_000;
 const horaFesta = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
 const rotuloHora = (instante: number) => horaFesta.format(instante).replace(/:00$/, "h").replace(":", "h");

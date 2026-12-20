@@ -1,7 +1,7 @@
 import "server-only";
 import { BlobError } from "@vercel/blob";
 import { unstable_rethrow } from "next/navigation";
-import { temAcessoEvento } from "./acesso-evento";
+import { chaveEvento, temAcessoEvento } from "./acesso-evento";
 
 export const limparTexto = (valor: unknown, max: number) =>
   typeof valor === "string" ? valor.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -41,3 +41,15 @@ export function comAcessoEvento<A extends unknown[]>(handler: (req: Request, ...
   });
 }
 export const festaEncerrada = () => Response.json({ erro: "A festa foi encerrada." }, { status: 423 });
+
+/**
+ * Respostas iguais para todo mundo (painel, missão) podem ficar alguns segundos na CDN da
+ * Vercel: com dezenas de celulares atualizando a cada 5 s, quase todas as requisições são
+ * respondidas pela borda sem acordar a função nem o banco. Com convite configurado, a CDN
+ * não pode servir sem conferir o cookie, então o cache fica desligado.
+ */
+export function cacheCurto(segundos: number): Record<string, string> {
+  return chaveEvento()
+    ? { "Cache-Control": "no-store" }
+    : { "Cache-Control": `public, max-age=0, s-maxage=${segundos}, stale-while-revalidate=${segundos}` };
+}

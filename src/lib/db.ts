@@ -852,7 +852,49 @@ function bancoLocal(): Banco {
 // ----------------------------------------------------------------
 
 const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
-export const db: Banco = url ? bancoPostgres(url) : bancoLocal();
+
+/**
+ * Leituras pesadas (feed completo e ajustes) ficam memorizadas por um instante em cada
+ * instância. Dezenas de celulares atualizam o painel e o feed a cada poucos segundos: as
+ * requisições simultâneas passam a compartilhar a mesma consulta. Qualquer escrita nesta
+ * instância descarta a memória, então quem acabou de registrar vê o próprio registro.
+ */
+const MEMORIA_MS = 1500;
+const LEITURAS_MEMORIZADAS = new Set(["listarFeed", "ajustes", "tudo"]);
+const SOMENTE_LEITURA = new Set([
+  "participantePorToken", "participantePorNomeArea", "listarInscricoesPush", "ultimoCopo", "copoPorId",
+  "selfieOculta", "mensagemPorId", "ultimaMensagem", "reacoesDoAlvo", "existeAlvo",
+]);
+function comMemoria(banco: Banco): Banco {
+  const memoria = new Map<string, { ate: number; valor: Promise<unknown> }>();
+  return new Proxy(banco, {
+    get(alvo, nome, receptor) {
+      const original = Reflect.get(alvo, nome, receptor);
+      if (typeof nome !== "string" || typeof original !== "function") return original;
+      if (LEITURAS_MEMORIZADAS.has(nome)) {
+        return () => {
+          const atual = memoria.get(nome);
+          if (atual && atual.ate > Date.now()) return atual.valor;
+          const valor = (original as () => Promise<unknown>).call(alvo);
+          memoria.set(nome, { ate: Date.now() + MEMORIA_MS, valor });
+          valor.catch(() => memoria.delete(nome));
+          return valor;
+        };
+      }
+      if (SOMENTE_LEITURA.has(nome)) return original.bind(alvo);
+      return async (...args: unknown[]) => {
+        memoria.clear();
+        try {
+          return await original.apply(alvo, args);
+        } finally {
+          memoria.clear();
+        }
+      };
+    },
+  });
+}
+
+export const db: Banco = comMemoria(url ? bancoPostgres(url) : bancoLocal());
 export const usandoPostgres = !!url;
 /** Na Vercel o disco é somente leitura: sem Postgres, nada consegue ser gravado. */
 export const bancoConfigurado = usandoPostgres || !process.env.VERCEL;

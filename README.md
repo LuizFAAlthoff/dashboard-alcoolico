@@ -66,6 +66,14 @@ A suíte Playwright usa armazenamento temporário e cobre convite, QR no telão,
 5. Deixe `EVENT_INVITE_KEY` sem valor para liberar o acesso direto pelo endereço do site. Compartilhe `https://seu-dominio/` no grupo. No computador do telão, abra `/dashboard` e selecione **Modo telão**. O QR abre o mesmo site e encaminha os participantes para o registro de copo depois de entrar.
 6. Abra `/api/saude` e confira `banco`, `bancoConfigurado`, `bancoOk`, `fotos`, `fotosConfiguradas` e `adminAtivo`. Teste entrada pelo link normal e envio de selfie no endereço publicado. Em um banco já usado, confira o estoque inicial no admin, pois os ajustes salvos prevalecem sobre o padrão.
 
+### Desempenho e cotas no dia da festa
+
+- **Fotos:** a chave de cada foto é única, então `/api/fotos/...` responde com cache de um ano. Sem `EVENT_INVITE_KEY`, a CDN da Vercel também guarda a foto e cada imagem sai do Blob uma única vez por tamanho. Cada instância mantém as fotos recentes e as miniaturas em memória, e a foto recém-enviada já entra nesse cache. Isso protege a cota do Blob no plano Hobby (10 mil leituras e 2 mil uploads por mês, com teto de 20 leituras por segundo; ao estourar, o Blob para até o ciclo virar). Confira o uso em **Vercel → Usage → Blob** antes da festa.
+- **Selfie oculta:** some do feed, do painel e da linha do tempo na hora. Uma cópia que já estava na CDN ainda abre por quem tiver o endereço exato da imagem.
+- **Uploads:** o celular já envia JPEG de até 900 px (cerca de 100–150 KB). O servidor só refaz a imagem quando chega algo fora do padrão (PNG/HEIC, foto grande ou com metadados), limitado a 1080 px.
+- **Atualizações automáticas:** o painel atualiza a cada 5 s, o feed a cada 8 s e o início a cada 10 s, e as abas em segundo plano param de atualizar. `/api/dashboard` e `/api/missao` ficam alguns segundos na CDN e a mesma leitura do banco é compartilhada pelas requisições simultâneas de cada instância.
+- **Telão:** pede ao navegador para manter a tela acesa (Screen Wake Lock). Mesmo assim, desative a proteção de tela e a suspensão do computador.
+
 ### Diagnóstico
 
 | Sinal em `/api/saude` | O que conferir |
