@@ -1,6 +1,6 @@
 "use client";
 
-import { Droplets, Heart, MessagesSquare } from "lucide-react";
+import { Droplets, Heart, Martini, MessagesSquare } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { IconeCopos, IconeTime, IconeTimePorPessoa, IconeUltimaHora } from "@/components/IconesChopp";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -70,6 +70,16 @@ export const PERGUNTAS: Pergunta[] = [
     semResposta: "Ninguém registrou copo de água ainda.",
   },
   {
+    id: "drinks",
+    texto: "Quem mais tomou drinks?",
+    icone: iconeSocial(<Martini />),
+    responder: ({ social }) => {
+      const lider = social?.rankingDrinks[0];
+      return lider ? { destaque: lider.nome, detalhe: plural(lider.total, "drink", "drinks") } : null;
+    },
+    semResposta: "Ninguém registrou drink ainda.",
+  },
+  {
     id: "feed",
     texto: "Quem mais movimentou o feed?",
     icone: iconeSocial(<MessagesSquare />),
@@ -80,7 +90,7 @@ export const PERGUNTAS: Pergunta[] = [
 ];
 
 const ROTACAO_TELAO_MS = 12_000;
-export const PERGUNTAS_SOCIAIS = new Set(["foto-curtida", "hidratado", "feed"]);
+export const PERGUNTAS_SOCIAIS = new Set(["foto-curtida", "hidratado", "drinks", "feed"]);
 
 export function PerguntasTematicas({ dados, headingId, compacto = false }: { dados: Dashboard; headingId: string; compacto?: boolean }) {
   // No telão não cabem as sete perguntas: alterna entre as de consumo e as que premiam todo mundo.

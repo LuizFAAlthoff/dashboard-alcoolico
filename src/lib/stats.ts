@@ -403,6 +403,8 @@ export type Social = {
   fotoMaisCurtida: DestaqueSocial;
   maisHidratado: DestaqueSocial;
   maisAtivoFeed: DestaqueSocial;
+  /** Quem mais registrou drinks (publicações do tipo "Drink"), do maior para o menor. */
+  rankingDrinks: { id: string; nome: string; area: string; total: number }[];
 };
 
 function maisFrequente(contagem: Map<string, number>, pessoa: Map<string, Participante>): DestaqueSocial {
@@ -442,9 +444,11 @@ export function calcularSocial(
   }
 
   const aguas = new Map<string, number>();
+  const drinks = new Map<string, number>();
   const interacoes = new Map<string, number>();
   for (const m of mensagens) {
     if (m.tipoPublicacao === "agua") somar(aguas, m.participanteId);
+    if (m.tipoPublicacao === "drink") somar(drinks, m.participanteId);
     if (!m.tipoPublicacao) somar(interacoes, m.participanteId);
   }
 
@@ -479,6 +483,12 @@ export function calcularSocial(
     fotoMaisCurtida,
     maisHidratado: maisFrequente(aguas, pessoa),
     maisAtivoFeed: maisFrequente(interacoes, pessoa),
+    rankingDrinks: [...drinks]
+      .flatMap(([id, total]) => {
+        const p = pessoa.get(id);
+        return p ? [{ id, nome: p.nome, area: p.area, total }] : [];
+      })
+      .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, "pt-BR")),
   };
 }
 
