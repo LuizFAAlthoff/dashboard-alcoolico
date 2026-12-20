@@ -145,7 +145,67 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
   }
 });
 
+test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da tela", async ({ page }) => {
+  await page.goto(convite);
+  const equipes = ["Tecnologia", "Vendas", "Economia", "Financeiro", "3 Lírios", "Engenharia de Dados"];
+  const jpeg = await sharp(selfie).jpeg().toBuffer();
+  for (const [indice, area] of [...equipes, ...equipes].entries()) {
+    const cadastro = await page.request.post("/api/participantes", { data: { nome: `Participante do painel ${indice + 1}`, area } });
+    expect(cadastro.ok()).toBeTruthy();
+    const { token } = await cadastro.json();
+    const registro = await page.request.post("/api/copos", {
+      headers: { "x-token": token },
+      multipart: { foto: { name: "selfie.jpg", mimeType: "image/jpeg", buffer: jpeg } },
+    });
+    expect(registro.ok()).toBeTruthy();
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/dashboard");
+  const grafico = page.getByRole("region", { name: "Consumo acumulado" });
+  const ranking = page.getByRole("region", { name: "Ranking individual" });
+  const times = page.getByRole("region", { name: "Consumo por time" });
+  const perguntas = page.getByRole("region", { name: "Perguntas temáticas" });
+  const consumo = page.getByRole("region", { name: "Resumo de consumo" });
+  const indicadores = page.getByRole("region", { name: "Ritmo, participantes e estoque" });
+  await expect(grafico.locator(".recharts-wrapper")).toBeVisible();
+  await expect(ranking).toBeVisible();
+  expect((await ranking.boundingBox())!.x).toBeGreaterThan((await grafico.boundingBox())!.x);
+  expect(Math.abs((await consumo.boundingBox())!.y - (await indicadores.boundingBox())!.y)).toBeLessThan(2);
+  await expect(perguntas.locator("dt")).toHaveText([
+    "Quem bebeu mais na festa?",
+    "Qual time bebeu mais?",
+    "Qual time bebeu mais por pessoa?",
+    "Quem mais bebeu na última hora?",
+  ]);
+  await expect(perguntas.locator("dd")).toHaveCount(4);
+  await expect(perguntas.locator("dd").nth(1)).toContainText("2 copos");
+
+  // Mantém as dimensões emuladas mesmo nos navegadores que redimensionam a janela ao entrar em tela cheia.
+  await page.evaluate(() => Object.defineProperty(document.documentElement, "requestFullscreen", { value: undefined }));
+  await page.getByRole("button", { name: "Modo telão" }).click();
+  await expect(page.getByRole("img", { name: "QR Code do convite da festa" })).toBeVisible();
+  for (const [width, height] of [[1024, 768], [1366, 768], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    for (const bloco of [grafico, ranking, times, perguntas]) {
+      await expect(bloco).toBeInViewport({ ratio: 1 });
+    }
+    expect(await page.evaluate(() => [
+      document.documentElement.scrollWidth - innerWidth,
+      document.documentElement.scrollHeight - innerHeight,
+    ])).toEqual([0, 0]);
+  }
+  await times.getByRole("button", { name: "Ver todos os 6 times" }).click();
+  await expect(times.getByRole("listitem")).toHaveCount(6);
+  await page.getByRole("button", { name: "Sair do telão" }).click();
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expect(perguntas.locator("dt")).toHaveCount(4);
+  await expect(perguntas.getByText("Quem mais bebeu na última hora?")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test("feed mantém recados, comentários e reações e a Evolução apresenta as selfies", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(convite);
   const nomes = ["Ana do Feed", "Bia do Feed"];
@@ -199,6 +259,17 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
   await expect(copo.getByRole("button", { name: "Saúde!: 1" })).toHaveAttribute("aria-pressed", "true");
   await copo.getByRole("button", { name: "Saúde!: 1" }).click();
   await expect(copo.getByRole("button", { name: "Saúde!: 0" })).toHaveAttribute("aria-pressed", "false");
+
+  const reacoes = copo.getByRole("group", { name: "Reações", exact: true });
+  for (const label of ["Saúde!", "Trincando", "Embalado", "Lenda", "Kkkk", "Mais uma!", "Amei"]) {
+    await expect(reacoes.getByRole("button", { name: `${label}: 0`, exact: true })).toBeVisible();
+  }
+  expect(await reacoes.evaluate((grupo) => grupo.scrollWidth)).toBeLessThanOrEqual(await reacoes.evaluate((grupo) => grupo.clientWidth));
+  const respostaTrincando = page.waitForResponse((resposta) => resposta.url().endsWith("/api/feed/reacoes") && resposta.request().method() === "POST");
+  await reacoes.getByRole("button", { name: "Trincando: 0", exact: true }).click();
+  expect((await respostaTrincando).ok()).toBeTruthy();
+  await page.reload();
+  await expect(reacoes.getByRole("button", { name: "Trincando: 1", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await page.goto("/linha-do-tempo");
   const evolucao = page.getByRole("region", { name: "Bia do Feed" });
