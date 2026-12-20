@@ -1,6 +1,7 @@
 "use client";
 
 import { Camera, Check, CheckCircle2, CircleAlert, Clock, ImagePlus } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotaoChopp, type EstadoBotaoChopp } from "@/components/BotaoChopp";
@@ -13,9 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { comprimirFoto, esquecerToken, hora, idEnvio, lerResposta, lerToken, num } from "@/lib/cliente";
+import { comprimirFoto, esquecerToken, hora, idEnvio, lerResposta, lerToken, num, publicarMomento } from "@/lib/cliente";
 import { COOLDOWN_SEGUNDOS, estimarVolume, NIVEIS_COPO, type NivelCopo } from "@/lib/config";
-import type { Copo as RegistroCopo } from "@/lib/types";
+import { TIPOS_PUBLICACAO, type Copo as RegistroCopo, type TipoPublicacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Eu = {
@@ -28,6 +29,7 @@ type Eu = {
 };
 
 type Registro = { copo: RegistroCopo; total: number; posicao: number | null };
+const TIPOS_REGISTRO = { chopp: "Chopp", agua: TIPOS_PUBLICACAO.agua, drink: TIPOS_PUBLICACAO.drink, foto: TIPOS_PUBLICACAO.foto };
 
 const LEGENDAS_RAPIDAS = [
   "Trincando!",
@@ -48,6 +50,7 @@ export default function Copo() {
   const tituloPrevia = useRef<HTMLHeadingElement>(null);
   const confirmacao = useRef<HTMLDivElement>(null);
   const emAndamento = useRef(false);
+  const envioSemFoto = useRef<string | null>(null);
   const focarAcao = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [eu, setEu] = useState<Eu | null>(null);
@@ -56,6 +59,8 @@ export default function Copo() {
   const [faseBotao, setFaseBotao] = useState<EstadoBotaoChopp>("idle");
   const [badgeBumped, setBadgeBumped] = useState(false);
   const [legenda, setLegenda] = useState("");
+  const [tipoRegistro, setTipoRegistro] = useState<"chopp" | TipoPublicacao>("chopp");
+  const [publicado, setPublicado] = useState(false);
   const [nivel, setNivel] = useState<NivelCopo>("normal");
   const [volumeConfirmado, setVolumeConfirmado] = useState<number | null>(null);
   const [confirmado, setConfirmado] = useState(false);
@@ -155,7 +160,8 @@ export default function Copo() {
 
   const espera = Math.max(0, Math.ceil((prazo - agora) / 1000));
   const ocupado = estado !== "pronto";
-  const avisoEspera = espera > 0 && (
+  const contabiliza = tipoRegistro === "chopp";
+  const avisoEspera = contabiliza && espera > 0 && (
     <p id="espera-registro" className="text-center text-sm text-muted-foreground tabular-nums">
       Próximo registro em {espera} s
     </p>
@@ -175,6 +181,7 @@ export default function Copo() {
       const comprimida = await comprimirFoto(arquivo);
       setFoto({ ...comprimida, envio: idEnvio(), url: URL.createObjectURL(comprimida.blob) });
       setConfirmado(false);
+      setPublicado(false);
       focarAcao.current = true;
     } catch {
       setErro("Não foi possível abrir a foto. Tire outra selfie ou escolha outra imagem.");
@@ -192,6 +199,7 @@ export default function Copo() {
     setLegenda("");
     setNivel("normal");
     setVolumeConfirmado(volumeMl);
+    setPublicado(false);
     setConfirmado(true);
     setPosicaoConfirmada(posicao ?? dados.posicao ?? null);
     focarAcao.current = true;
@@ -211,27 +219,35 @@ export default function Copo() {
   }
 
   async function registrar() {
-    if (!eu || !foto || emAndamento.current || prazo > Date.now()) return;
+    if (!eu || emAndamento.current || (contabiliza && (!foto || prazo > Date.now())) || (tipoRegistro === "foto" && !foto)) return;
     emAndamento.current = true;
     limparTimers();
     setErro("");
     setEstado("enviando");
-    setFaseBotao("pouring");
+    if (contabiliza) setFaseBotao("pouring");
     try {
       const token = lerToken();
       if (!token) {
         setFaseBotao("idle");
         return voltarCadastro(false);
       }
-      const formulario = new FormData();
-      formulario.append("foto", foto.blob, "selfie.jpg");
-      formulario.append("nivel", nivel);
-      if (legenda.trim()) formulario.append("legenda", legenda.trim());
-      const resposta = await fetch("/api/copos", {
-        method: "POST",
-        headers: { "x-token": token, "x-envio-id": foto.envio },
-        body: formulario,
-      });
+      let resposta: Response;
+      if (tipoRegistro === "chopp" && foto) {
+        const formulario = new FormData();
+        formulario.append("foto", foto.blob, "selfie.jpg");
+        formulario.append("nivel", nivel);
+        if (legenda.trim()) formulario.append("legenda", legenda.trim());
+        resposta = await fetch("/api/copos", {
+          method: "POST",
+          headers: { "x-token": token, "x-envio-id": foto.envio },
+          body: formulario,
+        });
+      } else if (tipoRegistro !== "chopp") {
+        const envio = foto?.envio ?? (envioSemFoto.current ??= idEnvio());
+        resposta = await publicarMomento(token, envio, tipoRegistro, legenda, foto?.blob);
+      } else {
+        return;
+      }
       if (resposta.status === 401) {
         setFaseBotao("idle");
         return voltarCadastro(true);
@@ -241,13 +257,23 @@ export default function Copo() {
         setRegistroEncerrado(true);
         return;
       }
-      if (resposta.status === 429) {
+      if (resposta.status === 429 && contabiliza) {
         setFaseBotao("idle");
         const segundos = Number(resposta.headers.get("Retry-After")) || COOLDOWN_SEGUNDOS;
         const instante = Date.now();
         setAgora(instante);
         setPrazo(instante + segundos * 1000);
         setErro("Aguarde o tempo indicado para registrar outro copo. Sua foto foi mantida.");
+        return;
+      }
+      if (!contabiliza) {
+        await lerResposta(resposta);
+        envioSemFoto.current = null;
+        setFoto(null);
+        setLegenda("");
+        setPublicado(true);
+        setConfirmado(true);
+        focarAcao.current = true;
         return;
       }
       const { copo, total, posicao } = await lerResposta<Registro>(resposta);
@@ -263,9 +289,8 @@ export default function Copo() {
       );
     } catch (falha) {
       setFaseBotao("idle");
-      setErro(falha instanceof TypeError
-        ? "A conexão falhou. Sua foto foi mantida. Tente novamente para verificar o registro."
-        : `${(falha as Error).message} Sua foto foi mantida.`);
+      const mensagem = falha instanceof TypeError ? "A conexão falhou. Tente novamente para verificar o envio." : (falha as Error).message;
+      setErro(foto ? `${mensagem} Sua foto foi mantida.` : mensagem);
     } finally {
       emAndamento.current = false;
       setEstado("pronto");
@@ -310,14 +335,36 @@ export default function Copo() {
               {confirmado && (
                 <Alert role="presentation" className="rounded-xl border-success/30 p-4">
                   <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
-                  <AlertTitle>Copo registrado{volumeConfirmado !== null && ` · ≈ ${num(volumeConfirmado)} ml`}</AlertTitle>
+                  <AlertTitle>{publicado ? "Publicado no feed" : <>Copo registrado{volumeConfirmado !== null && ` · ≈ ${num(volumeConfirmado)} ml`}</>}</AlertTitle>
                   <AlertDescription>
-                    {num(eu.copos)} {eu.copos === 1 ? "copo registrado" : "copos registrados"} no total
-                    {posicaoConfirmada ? ` · ${num(posicaoConfirmada)}º no ranking.` : "."}
+                    {publicado ? <Link href="/feed" className="font-medium underline underline-offset-4">Ver no feed</Link> : <>
+                      {num(eu.copos)} {eu.copos === 1 ? "copo registrado" : "copos registrados"} no total
+                      {posicaoConfirmada ? ` · ${num(posicaoConfirmada)}º no ranking.` : "."}
+                    </>}
                   </AlertDescription>
                 </Alert>
               )}
             </div>
+
+            <fieldset disabled={ocupado}>
+              <legend className="mb-2 text-sm font-medium">O que você quer registrar?</legend>
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                {(Object.keys(TIPOS_REGISTRO) as (keyof typeof TIPOS_REGISTRO)[]).map((tipo) => (
+                  <label key={tipo}>
+                    <input type="radio" name="tipo-registro" checked={tipoRegistro === tipo}
+                      onChange={() => {
+                        setTipoRegistro(tipo);
+                        setErro("");
+                        envioSemFoto.current = null;
+                      }} className="peer sr-only" />
+                    <span className="flex h-full min-h-11 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-1 py-2 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:px-2 sm:text-sm">
+                      {TIPOS_REGISTRO[tipo]}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!contabiliza && <p className="mt-2 text-sm text-muted-foreground">Vai para o feed sem alterar o estoque ou o ranking.</p>}
+            </fieldset>
 
             {foto ? (
               <section aria-labelledby="preview" className="space-y-3">
@@ -335,8 +382,11 @@ export default function Copo() {
                   <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => galeria.current?.click()}>
                     <ImagePlus aria-hidden="true" /> Anexar outra imagem
                   </Button>
+                  {!contabiliza && <Button type="button" size="touch" variant="ghost" disabled={ocupado} className="px-2" onClick={() => setFoto(null)}>
+                    Remover foto
+                  </Button>}
                 </div>
-                <fieldset disabled={ocupado} className="space-y-2">
+                {contabiliza && <fieldset disabled={ocupado} className="space-y-2">
                   <legend className="mb-2 text-sm font-medium">Quanto chopp tem no copo?</legend>
                   <div className="grid grid-cols-3 gap-2">
                     {(Object.entries(NIVEIS_COPO) as [NivelCopo, (typeof NIVEIS_COPO)[NivelCopo]][]).map(([valor, opcao]) => (
@@ -349,7 +399,7 @@ export default function Copo() {
                       </label>
                     ))}
                   </div>
-                </fieldset>
+                </fieldset>}
                 <div className="space-y-2">
                   <Label htmlFor="legenda-copo">Legenda para o feed (opcional)</Label>
                   <Input
@@ -361,7 +411,7 @@ export default function Copo() {
                     placeholder="Ex.: Primeira gelada do dia!"
                     className="h-11 bg-card px-3 text-base md:text-base"
                   />
-                  <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
+                  {contabiliza && <div role="group" aria-label="Sugestões rápidas de legenda" className="flex flex-wrap gap-2">
                     {LEGENDAS_RAPIDAS.map((sugestao) => {
                       const selecionada = legenda === sugestao;
                       return (
@@ -385,11 +435,11 @@ export default function Copo() {
                         </button>
                       );
                     })}
-                  </div>
+                  </div>}
                 </div>
                 <div className="space-y-2">
                   {avisoEspera}
-                  <BotaoChopp
+                  {contabiliza ? <BotaoChopp
                     estado={faseBotao}
                     pronto
                     disabled={ocupado || espera > 0}
@@ -397,20 +447,26 @@ export default function Copo() {
                     onClick={registrar}
                     icone={ocupado ? <Spinner aria-hidden="true" /> : <Check aria-hidden="true" />}
                     rotulo={estado === "enviando" ? "Registrando…" : estado === "processando" ? "Preparando foto…" : "Registrar copo"}
-                  />
+                  /> : <Button type="button" size="action" className="w-full" disabled={ocupado} onClick={registrar}>
+                    {estado === "enviando" ? <><Spinner aria-hidden="true" /> Publicando…</> : "Publicar no feed"}
+                  </Button>}
                 </div>
               </section>
             ) : (
-              <section aria-labelledby="adicionar-selfie" className="my-auto grid gap-5 rounded-2xl border border-border bg-card px-4 py-5 sm:px-6 sm:py-6">
+              <section aria-labelledby="adicionar-selfie" className="my-auto grid gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:gap-5 sm:px-6 sm:py-6">
                 <div className="text-center">
-                  <div className="mx-auto mb-3 grid size-16 place-items-center rounded-2xl border border-primary/20 bg-background">
-                    <IconeTorneira className="size-12" />
+                  <div className="mx-auto mb-2 grid size-14 place-items-center rounded-2xl border border-primary/20 bg-background sm:mb-3 sm:size-16">
+                    <IconeTorneira className="size-10 sm:size-12" />
                   </div>
-                  <h2 id="adicionar-selfie" className="text-xl font-semibold tracking-tight">Adicione a selfie do copo</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">A foto acompanha seu registro no feed.</p>
+                  <h2 id="adicionar-selfie" className="text-xl font-semibold tracking-tight">
+                    {contabiliza ? "Adicione a selfie do copo" : tipoRegistro === "foto" ? "Adicione uma foto da festa" : TIPOS_REGISTRO[tipoRegistro]}
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {contabiliza || tipoRegistro === "foto" ? "A foto aparece no feed da festa." : "Se quiser, adicione uma foto ao registro."}
+                  </p>
                 </div>
                 <div className="grid gap-2">
-                  <BotaoChopp
+                  {contabiliza ? <BotaoChopp
                     estado={faseBotao}
                     badge={faseBotao === "idle" ? undefined : num(eu.copos)}
                     badgeBumped={badgeBumped}
@@ -418,10 +474,17 @@ export default function Copo() {
                     onClick={() => camera.current?.click()}
                     icone={ocupado ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
                     rotulo={estado === "processando" ? "Preparando foto…" : faseBotao === "done" ? "Copo registrado +1" : "Tirar selfie"}
-                  />
+                  /> : <Button type="button" size="action" variant="outline" disabled={ocupado} onClick={() => camera.current?.click()}>
+                    <Camera aria-hidden="true" /> Tirar selfie
+                  </Button>}
                   <Button type="button" size="action" variant="outline" disabled={ocupado} onClick={() => galeria.current?.click()}>
                     <ImagePlus aria-hidden="true" /> Anexar imagem
                   </Button>
+                  {!contabiliza && tipoRegistro !== "foto" && (
+                    <Button type="button" size="action" disabled={ocupado} onClick={registrar}>
+                      {estado === "enviando" ? <><Spinner aria-hidden="true" /> Publicando…</> : "Publicar sem foto"}
+                    </Button>
+                  )}
                   {avisoEspera}
                 </div>
               </section>

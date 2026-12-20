@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowUp, Camera, CircleAlert, MessageSquare, Send } from "lucide-react";
+import { ArrowUp, Camera, CircleAlert, ImagePlus, MessageSquare, Send, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { IconeCopos, LogoChoppBi } from "@/components/IconesChopp";
@@ -20,11 +20,11 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { ErroResposta, hora, lerResposta, lerToken, num, useToken } from "@/lib/cliente";
+import { comprimirFoto, ErroResposta, hora, idEnvio, lerResposta, lerToken, num, publicarMomento, useToken } from "@/lib/cliente";
 import { ARQUIVO_TESTES } from "@/lib/arquivo-testes";
 import { REACOES, ROTULOS_REACAO } from "@/lib/reacoes";
 import type { FeedDados, ItemFeed } from "@/lib/stats";
-import type { AlvoReacao, TipoReacao } from "@/lib/types";
+import { TIPOS_PUBLICACAO, type AlvoReacao, type TipoReacao } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const ATUALIZAR_MS = 5000;
@@ -36,12 +36,35 @@ export default function FeedPage() {
   const [semConvite, setSemConvite] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [texto, setTexto] = useState("");
+  const [fotoFeed, setFotoFeed] = useState<{ blob: Blob; url: string; envio: string } | null>(null);
+  const [preparandoFoto, setPreparandoFoto] = useState(false);
+  const entradaFoto = useRef<HTMLInputElement>(null);
   const [enviandoMsg, setEnviandoMsg] = useState(false);
   const [erroAcao, setErroAcao] = useState("");
   const [popId, setPopId] = useState<string | null>(null);
   const envioRef = useRef(false);
   const dadosRef = useRef<FeedDados | null>(null);
   const token = useToken();
+
+  useEffect(() => {
+    if (fotoFeed) return () => URL.revokeObjectURL(fotoFeed.url);
+  }, [fotoFeed]);
+
+  async function escolherFoto(evento: ChangeEvent<HTMLInputElement>) {
+    const arquivo = evento.target.files?.[0];
+    evento.target.value = "";
+    if (!arquivo || envioRef.current || preparandoFoto) return;
+    setPreparandoFoto(true);
+    setErroAcao("");
+    try {
+      const { blob } = await comprimirFoto(arquivo);
+      setFotoFeed({ blob, url: URL.createObjectURL(blob), envio: idEnvio() });
+    } catch {
+      setErroAcao("Não foi possível abrir a foto. Escolha outra imagem.");
+    } finally {
+      setPreparandoFoto(false);
+    }
+  }
 
   useEffect(() => {
     dadosRef.current = dados;
@@ -122,15 +145,15 @@ export default function FeedPage() {
   async function enviarMensagem(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const tokenAtual = lerToken();
-    if (!tokenAtual || envioRef.current) return;
+    if (!tokenAtual || envioRef.current || preparandoFoto) return;
     const limpa = texto.trim();
-    if (!limpa) return;
+    if (!limpa && !fotoFeed) return;
 
     envioRef.current = true;
     setEnviandoMsg(true);
     setErroAcao("");
     try {
-      const resposta = await fetch("/api/feed/mensagens", {
+      const resposta = fotoFeed ? await publicarMomento(tokenAtual, fotoFeed.envio, "foto", limpa, fotoFeed.blob) : await fetch("/api/feed/mensagens", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -140,12 +163,13 @@ export default function FeedPage() {
       });
       await lerResposta(resposta);
       setTexto("");
+      setFotoFeed(null);
       const atualizado = await carregar();
       setDados(atualizado);
     } catch (erro) {
       setErroAcao(
         erro instanceof TypeError
-          ? "Confira sua conexão para enviar a mensagem."
+          ? "Confira sua conexão para publicar no feed."
           : (erro as Error).message,
       );
     } finally {
@@ -245,7 +269,7 @@ export default function FeedPage() {
     }
   }
 
-  const primeiraFoto = dados?.itens.find((item) => item.tipo === "copo" && item.foto)?.id;
+  const primeiraFoto = dados?.itens.find((item) => item.foto)?.id;
   return (
     <main className="mx-auto w-full max-w-[820px] space-y-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-3">
@@ -278,8 +302,19 @@ export default function FeedPage() {
               onSubmit={enviarMensagem}
               aria-label="Enviar mensagem no feed"
               className="space-y-1.5"
-              aria-busy={enviandoMsg}
+              aria-busy={enviandoMsg || preparandoFoto}
             >
+              <input ref={entradaFoto} type="file" accept="image/*" hidden onChange={escolherFoto} />
+              {fotoFeed && (
+                <div className="relative w-fit max-w-full">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={fotoFeed.url} alt="Prévia da foto para o feed" className="max-h-44 rounded-lg object-contain" />
+                  <Button type="button" variant="secondary" size="touch" className="absolute right-1 top-1"
+                    aria-label="Remover foto" disabled={enviandoMsg || preparandoFoto} onClick={() => setFotoFeed(null)}>
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <Input
                   id="mensagem-feed"
@@ -287,20 +322,26 @@ export default function FeedPage() {
                   value={texto}
                   onChange={(e) => setTexto(e.target.value)}
                   maxLength={240}
-                  placeholder="Mande um recado para a festa…"
-                  className="h-11 flex-1 bg-background px-3 text-base md:text-base"
+                  placeholder={fotoFeed ? "Legenda opcional…" : "Mande um recado…"}
+                  className="h-11 min-w-0 flex-1 bg-background px-3 text-base md:text-base"
+                  disabled={enviandoMsg}
                 />
                 <Button
                   type="submit"
                   size="touch"
                   aria-label="Enviar"
-                  disabled={enviandoMsg || !texto.trim()}
+                  disabled={enviandoMsg || preparandoFoto || (!texto.trim() && !fotoFeed)}
                   className="shrink-0"
                 >
                   {enviandoMsg ? <Spinner aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
                   <span className="hidden sm:inline">Enviar</span>
                 </Button>
               </div>
+              <Button type="button" variant="ghost" size="touch" disabled={enviandoMsg || preparandoFoto}
+                onClick={() => entradaFoto.current?.click()}>
+                {preparandoFoto ? <Spinner aria-hidden="true" /> : <ImagePlus aria-hidden="true" />}
+                {preparandoFoto ? "Preparando foto…" : fotoFeed ? "Trocar foto" : "Adicionar foto"}
+              </Button>
               {texto.length > 180 && (
                 <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {texto.length}/240
@@ -339,7 +380,7 @@ export default function FeedPage() {
               <li key={`${item.tipo}-${item.id}`}>
                 <CardItemFeed
                   item={item}
-                  fotoPrioritaria={item.tipo === "copo" && item.id === primeiraFoto}
+                  fotoPrioritaria={item.id === primeiraFoto}
                   podeInteragir={Boolean(token && !dados.encerradaEm)}
                   popId={popId}
                   aoReagir={alternarReacao}
@@ -516,69 +557,61 @@ function CardItemFeed({
                 : "border-border bg-secondary text-foreground",
             )}
           >
-            {item.tipo === "copo" ? `Copo #${num(item.n)}` : "Recado"}
+            {item.tipo === "copo" ? `Copo #${num(item.n)}` : item.tipoPublicacao === "foto" ? "Foto" : item.tipoPublicacao ? TIPOS_PUBLICACAO[item.tipoPublicacao] : "Recado"}
           </span>
           <time dateTime={item.criadoEm}>{arquivado ? dataHora(item.criadoEm) : hora(item.criadoEm)}</time>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {item.tipo === "copo" ? (
-          <>
-            {item.foto ? (
-              <div className="mx-auto w-full max-w-sm">
-                <Dialog>
-                  <DialogTrigger
-                    render={<button type="button" />}
-                    aria-label={`Ampliar selfie de ${item.nome}, copo ${item.n}`}
-                    className="block w-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    <AspectRatio ratio={3 / 4} className="overflow-hidden rounded-xl border border-border bg-background">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={miniaturaFoto(item.foto, "feed")}
-                        alt={item.legenda ? `${item.nome}: ${item.legenda}` : `Selfie de ${item.nome}, copo ${item.n}`}
-                        loading={fotoPrioritaria ? "eager" : "lazy"}
-                        fetchPriority={fotoPrioritaria ? "high" : undefined}
-                        decoding="async"
-                        className="absolute inset-0 size-full object-cover"
-                      />
-                    </AspectRatio>
-                  </DialogTrigger>
-                  <DialogContent
-                    closeLabel="Fechar foto"
-                    className="gap-2 pt-12 data-open:duration-180 data-closed:duration-120 motion-reduce:animate-none sm:max-w-lg"
-                  >
-                    <DialogTitle>
-                      {item.nome} · Copo #{num(item.n)}
-                    </DialogTitle>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.foto}
-                      alt={`Selfie de ${item.nome}`}
-                      className="max-h-[68dvh] w-full rounded-md object-contain"
-                    />
-                    {item.legenda && <p className="text-sm text-foreground">{item.legenda}</p>}
-                  </DialogContent>
-                </Dialog>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/60 px-3 py-2.5">
-                <IconeCopos className="size-8 shrink-0" />
-                <p className="text-sm text-muted-foreground">
-                  Registrou o <strong className="font-semibold text-foreground">{num(item.n)}º copo</strong>.
-                </p>
-              </div>
-            )}
-            {item.legenda && (
-              <p className="wrap-anywhere text-[15px] leading-relaxed text-foreground">
-                {item.legenda}
-              </p>
-            )}
-          </>
-        ) : (
+        {item.foto ? (
+          <div className="mx-auto w-full max-w-sm">
+            <Dialog>
+              <DialogTrigger
+                render={<button type="button" />}
+                aria-label={item.tipo === "copo" ? `Ampliar selfie de ${item.nome}, copo ${item.n}` : `Ampliar foto de ${item.nome}`}
+                className="block w-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <AspectRatio ratio={item.tipo === "copo" ? 3 / 4 : 4 / 3} className="overflow-hidden rounded-xl border border-border bg-background">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={miniaturaFoto(item.foto, "feed")}
+                    alt={item.tipo === "copo" ? `Selfie de ${item.nome}, copo ${item.n}` : `Foto de ${item.nome}`}
+                    loading={fotoPrioritaria ? "eager" : "lazy"}
+                    fetchPriority={fotoPrioritaria ? "high" : undefined}
+                    decoding="async"
+                    className={cn("absolute inset-0 size-full", item.tipo === "copo" ? "object-cover" : "object-contain")}
+                  />
+                </AspectRatio>
+              </DialogTrigger>
+              <DialogContent
+                closeLabel="Fechar foto"
+                className="gap-2 pt-12 data-open:duration-180 data-closed:duration-120 motion-reduce:animate-none sm:max-w-lg"
+              >
+                <DialogTitle>
+                  {item.tipo === "copo" ? `${item.nome} · Copo #${num(item.n)}` : `Foto de ${item.nome}`}
+                </DialogTitle>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.foto}
+                  alt={`${item.tipo === "copo" ? "Selfie" : "Foto"} de ${item.nome}`}
+                  className="max-h-[68dvh] w-full rounded-md object-contain"
+                />
+                {(item.tipo === "copo" ? item.legenda : item.texto) && <p className="text-sm text-foreground">{item.tipo === "copo" ? item.legenda : item.texto}</p>}
+              </DialogContent>
+            </Dialog>
+          </div>
+        ) : item.tipo === "copo" ? (
+          <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/60 px-3 py-2.5">
+            <IconeCopos className="size-8 shrink-0" />
+            <p className="text-sm text-muted-foreground">
+              Registrou o <strong className="font-semibold text-foreground">{num(item.n)}º copo</strong>.
+            </p>
+          </div>
+        ) : null}
+        {(item.tipo === "copo" ? item.legenda : item.texto) && (
           <p className="wrap-anywhere text-[15px] leading-relaxed text-foreground">
-            {item.texto}
+            {item.tipo === "copo" ? item.legenda : item.texto}
           </p>
         )}
 

@@ -16,12 +16,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
 import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/lib/config";
 import { deCampoLocal, paraCampoLocal } from "@/lib/contagem";
-import type { Ajustes } from "@/lib/types";
+import { TIPOS_PUBLICACAO, type Ajustes, type TipoPublicacao } from "@/lib/types";
 import type { EnvioRetrospectiva } from "@/lib/notificacoes";
 import { cn } from "@/lib/utils";
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
-type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string };
+type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string; foto?: string | null; tipoPublicacao?: TipoPublicacao | null };
 type PerfilAdmin = { id: string; nome: string; area: string };
 type Estado = {
   ajustes: Ajustes;
@@ -45,6 +45,9 @@ function detalhesExclusao(acao: Exclusao) {
     case "copo":
       return { titulo: "Apagar este copo?", descricao: `O copo de ${acao.copo.nome}, registrado às ${hora(acao.copo.criadoEm)}, e sua selfie serão removidos.` };
     case "mensagem":
+      if (acao.mensagem.tipoPublicacao) {
+        return { titulo: "Apagar esta publicação?", descricao: `A publicação de ${acao.mensagem.nome} será removida do feed.` };
+      }
       return { titulo: "Apagar esta mensagem?", descricao: `A mensagem de ${acao.mensagem.nome} será removida do feed.` };
     case "perfil":
       return { titulo: `Excluir o perfil de ${acao.perfil.nome}?`, descricao: `O perfil da equipe ${acao.perfil.area}, suas fotos, copos e mensagens serão removidos de forma definitiva.` };
@@ -457,7 +460,7 @@ export default function Admin() {
 
       <Card className="min-w-0 border border-border ring-0" role="region" aria-labelledby="mensagens-admin">
         <CardHeader>
-          <h2 id="mensagens-admin" ref={tituloMensagens} tabIndex={-1} className="text-lg font-semibold">Recados e comentários</h2>
+          <h2 id="mensagens-admin" ref={tituloMensagens} tabIndex={-1} className="text-lg font-semibold">Publicações e comentários</h2>
           <p className="text-sm text-muted-foreground">Moderação do feed da festa.</p>
         </CardHeader>
         <CardContent>
@@ -467,13 +470,14 @@ export default function Admin() {
                 <li key={m.id} className="flex items-start gap-3 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="wrap-anywhere text-sm font-medium">{m.nome}</p>
-                    <p className="wrap-anywhere whitespace-pre-wrap text-sm">{m.texto}</p>
+                    {m.texto && <p className="wrap-anywhere whitespace-pre-wrap text-sm">{m.texto}</p>}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {m.copoId ? "Comentário" : "Recado"} · <time dateTime={m.criadoEm}>{hora(m.criadoEm)}</time>
+                      {m.copoId ? "Comentário" : m.tipoPublicacao ? TIPOS_PUBLICACAO[m.tipoPublicacao] : "Recado"} · <time dateTime={m.criadoEm}>{hora(m.criadoEm)}</time>
                     </p>
+                    {m.foto && <a href={m.foto} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm underline"><ImageIcon className="size-4" aria-hidden="true" /> Ver foto</a>}
                   </div>
                   <Button type="button" size="touch" variant="ghost"
-                    aria-label={`Apagar ${m.copoId ? "comentário" : "recado"} de ${m.nome}`} disabled={ocupado}
+                    aria-label={`Apagar ${m.copoId ? "comentário" : m.tipoPublicacao ? "publicação" : "recado"} de ${m.nome}`} disabled={ocupado}
                     className="size-11 shrink-0 px-0 text-error hover:text-error"
                     onClick={(e) => abrirExclusao({ tipo: "mensagem", mensagem: m }, e.currentTarget)}>
                     <Trash2 className="size-5" aria-hidden="true" />

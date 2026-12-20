@@ -1,6 +1,10 @@
+import { createHash, randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { db } from "@/lib/db";
+import { apagarFotos, fotoUrl, salvarFoto } from "@/lib/fotos";
 import { agendarNotificacao } from "@/lib/notificacoes";
+import { TIPOS_PUBLICACAO, type MensagemFeed, type TipoPublicacao } from "@/lib/types";
 
 const COOLDOWN_MENSAGEM_MS = 3000;
 
@@ -8,11 +12,34 @@ async function _POST(req: Request) {
   const token = req.headers.get("x-token") ?? "";
   const eu = token ? await db.participantePorToken(token) : null;
   if (!eu) return Response.json({ erro: "Cadastre-se primeiro para participar do feed." }, { status: 401 });
+  const { nome, area } = eu;
+  function confirmar(mensagem: MensagemFeed) {
+    return Response.json({ mensagem: {
+      ...mensagem, nome, area, copoId: mensagem.copoId ?? null, foto: fotoUrl(mensagem.foto ?? null),
+    } }, { status: 201 });
+  }
+  const envio = req.headers.get("x-envio-id");
+  if (envio !== null && !/^[0-9a-f]{32}$/.test(envio))
+    return Response.json({ erro: "Identificador de envio inválido." }, { status: 400 });
+  const id = envio ? createHash("sha256").update(`feed:${eu.id}:${envio}`).digest("hex") : randomUUID();
+  const anterior = envio ? await db.mensagemPorId(id) : null;
+  if (anterior) return confirmar(anterior);
   if ((await db.ajustes()).encerradaEm) return festaEncerrada();
 
-  const corpo = await req.json().catch(() => null);
+  const multipart = req.headers.get("content-type")?.startsWith("multipart/form-data");
+  const form = multipart ? await req.formData().catch(() => null) : null;
+  const corpo = multipart ? { texto: form?.get("texto") } : await req.json().catch(() => null);
   const textoBruto = typeof corpo?.texto === "string" ? corpo.texto.trim() : "";
-  if (textoBruto.length < 1 || textoBruto.length > 240) {
+  const tipo = form?.get("tipo");
+  if (multipart && (typeof tipo !== "string" || !Object.hasOwn(TIPOS_PUBLICACAO, tipo)))
+    return Response.json({ erro: "Escolha o tipo de publicação." }, { status: 400 });
+  const tipoPublicacao = multipart ? tipo as TipoPublicacao : null;
+  const foto = form?.get("foto");
+  if ((tipoPublicacao === "foto" || foto != null) && (!(foto instanceof Blob) || !foto.size))
+    return Response.json({ erro: "Adicione uma foto para publicar." }, { status: 400 });
+  if (foto instanceof Blob && foto.size > 3 * 1024 * 1024)
+    return Response.json({ erro: "Foto grande demais." }, { status: 413 });
+  if ((!tipoPublicacao && !textoBruto) || textoBruto.length > 240) {
     return Response.json(
       { erro: "Escreva uma mensagem entre 1 e 240 caracteres." },
       { status: 400 },
@@ -26,6 +53,7 @@ async function _POST(req: Request) {
 
   const ultima = await db.ultimaMensagem(eu.id);
   if (ultima) {
+    if (ultima.id === id) return confirmar(ultima);
     const restanteMs = COOLDOWN_MENSAGEM_MS - (Date.now() - Date.parse(ultima.criadoEm));
     if (restanteMs > 0) {
       const segundos = Math.max(1, Math.ceil(restanteMs / 1000));
@@ -36,23 +64,37 @@ async function _POST(req: Request) {
     }
   }
 
-  const mensagem = await db.criarMensagem(eu.id, textoBruto, copoId);
-  if (!mensagem) return festaEncerrada();
-  agendarNotificacao({ tipo: copoId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
-  return Response.json(
-    {
-      mensagem: {
-        id: mensagem.id,
-        participanteId: mensagem.participanteId,
-        nome: eu.nome,
-        area: eu.area,
-        texto: mensagem.texto,
-        copoId: mensagem.copoId ?? null,
-        criadoEm: mensagem.criadoEm,
-      },
-    },
-    { status: 201 },
-  );
+  let chave: string | null = null;
+  if (foto instanceof Blob) {
+    const bytes = await sharp(await foto.arrayBuffer(), { limitInputPixels: 16_000_000 })
+      .rotate().resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 82 }).toBuffer().catch(() => null);
+    if (!bytes) return Response.json({ erro: "Não foi possível abrir a foto. Escolha outra imagem." }, { status: 400 });
+    chave = await salvarFoto(new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }));
+  }
+
+  const descartar = () => chave ? apagarFotos([chave]).catch((erro) => console.error("[feed] falha ao descartar foto:", erro)) : Promise.resolve();
+  let mensagem: MensagemFeed | null;
+  try {
+    mensagem = await db.criarMensagem({ id, participanteId: eu.id, texto: textoBruto, copoId, foto: chave, tipoPublicacao });
+  } catch (erro) {
+    // Em caso de confirmação incerta, só descarte a imagem depois de consultar o registro.
+    const leitura = await db.mensagemPorId(id).then((registro) => ({ registro })).catch(() => null);
+    if (!leitura) throw erro;
+    mensagem = leitura.registro;
+    if (!mensagem) {
+      await descartar();
+      throw erro;
+    }
+  }
+  if (!mensagem) {
+    await descartar();
+    const repetida = await db.mensagemPorId(id);
+    return repetida ? confirmar(repetida) : festaEncerrada();
+  }
+  if (mensagem.foto !== chave) await descartar();
+  agendarNotificacao({ tipo: chave ? "foto" : copoId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
+  return confirmar(mensagem);
 }
 
 export const POST = comAcessoEvento(_POST);

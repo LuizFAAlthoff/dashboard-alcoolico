@@ -49,7 +49,8 @@ interface Banco {
     mensagens: MensagemFeed[];
     reacoes: Reacao[];
   }>;
-  criarMensagem(participanteId: string, texto: string, copoId?: string | null): Promise<MensagemFeed | null>;
+  criarMensagem(mensagem: Omit<MensagemFeed, "criadoEm">): Promise<MensagemFeed | null>;
+  mensagemPorId(id: string): Promise<MensagemFeed | null>;
   ultimaMensagem(participanteId: string): Promise<MensagemFeed | null>;
   alternarReacao(
     alvoTipo: AlvoReacao,
@@ -60,7 +61,7 @@ interface Banco {
   reacoesDoAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<Reacao[]>;
   existeAlvo(alvoTipo: AlvoReacao, alvoId: string): Promise<boolean>;
   apagarCopo(id: string): Promise<Copo | null>;
-  apagarMensagem(id: string): Promise<boolean>;
+  apagarMensagem(id: string): Promise<MensagemFeed | null>;
   apagarParticipante(id: string): Promise<string[] | null>;
   limparDados(manterPerfis: boolean): Promise<string[]>; // devolve as chaves das fotos apagadas
   encerrarFesta(): Promise<{ encerradaEm: string; novo: boolean }>;
@@ -111,6 +112,7 @@ function bancoPostgres(url: string): Banco {
         criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
       await sql`CREATE INDEX IF NOT EXISTS mensagens_feed_criado ON mensagens_feed(criado_em)`;
+      await sql`ALTER TABLE mensagens_feed ADD COLUMN IF NOT EXISTS foto TEXT, ADD COLUMN IF NOT EXISTS tipo_publicacao TEXT`;
       await sql`CREATE TABLE IF NOT EXISTS reacoes (
         id TEXT PRIMARY KEY,
         alvo_tipo TEXT NOT NULL,
@@ -155,6 +157,8 @@ function bancoPostgres(url: string): Banco {
     participante_id: string;
     copo_id: string | null;
     texto: string;
+    foto: string | null;
+    tipo_publicacao: MensagemFeed["tipoPublicacao"];
     criado_em: string | Date;
   };
   type LinhaR = {
@@ -184,6 +188,8 @@ function bancoPostgres(url: string): Banco {
     participanteId: r.participante_id,
     copoId: r.copo_id ?? null,
     texto: r.texto,
+    foto: r.foto ?? null,
+    tipoPublicacao: r.tipo_publicacao ?? null,
     criadoEm: iso(r.criado_em),
   });
   const toR = (r: LinhaR): Reacao => ({
@@ -362,15 +368,21 @@ function bancoPostgres(url: string): Banco {
         reacoes: (r as LinhaR[]).map(toR),
       };
     },
-    async criarMensagem(participanteId, texto, copoId = null) {
+    async criarMensagem({ id, participanteId, texto, copoId = null, foto = null, tipoPublicacao = null }) {
       await migrar();
       const [, rows] = await sql.transaction([
         sql`SELECT pg_advisory_xact_lock_shared(${TRAVA_FESTA}::bigint)`,
-        sql`INSERT INTO mensagens_feed (id, participante_id, copo_id, texto)
-          SELECT ${randomUUID()}, ${participanteId}, ${copoId}, ${texto}
-          WHERE NOT EXISTS (SELECT 1 FROM ajustes WHERE chave = 'encerradaEm') RETURNING *`,
+        sql`INSERT INTO mensagens_feed (id, participante_id, copo_id, texto, foto, tipo_publicacao)
+          SELECT ${id}, ${participanteId}, ${copoId}, ${texto}, ${foto}, ${tipoPublicacao}
+          WHERE NOT EXISTS (SELECT 1 FROM ajustes WHERE chave = 'encerradaEm')
+          ON CONFLICT (id) DO NOTHING RETURNING *`,
       ]);
       return rows[0] ? toM(rows[0] as LinhaM) : null;
+    },
+    async mensagemPorId(id) {
+      await migrar();
+      const [row] = (await sql`SELECT * FROM mensagens_feed WHERE id = ${id}`) as LinhaM[];
+      return row ? toM(row) : null;
     },
     async ultimaMensagem(participanteId) {
       await migrar();
@@ -424,14 +436,14 @@ function bancoPostgres(url: string): Banco {
     async apagarMensagem(id) {
       await migrar();
       const [removidas] = await sql.transaction([
-        sql`DELETE FROM mensagens_feed WHERE id = ${id} RETURNING id`,
+        sql`DELETE FROM mensagens_feed WHERE id = ${id} RETURNING *`,
         sql`DELETE FROM reacoes WHERE alvo_tipo = 'mensagem' AND alvo_id = ${id}`,
       ]);
-      return removidas.length > 0;
+      return removidas[0] ? toM(removidas[0] as LinhaM) : null;
     },
     async apagarParticipante(id) {
       await migrar();
-      const [, , registros, perfis] = await sql.transaction([
+      const [, , registros, publicacoes, perfis] = await sql.transaction([
         sql`SELECT id FROM participantes WHERE id = ${id} FOR UPDATE`,
         sql`DELETE FROM reacoes WHERE participante_id = ${id}
           OR (alvo_tipo = 'copo' AND alvo_id IN (
@@ -442,18 +454,19 @@ function bancoPostgres(url: string): Banco {
             WHERE m.participante_id = ${id} OR c.participante_id = ${id}
           ))`,
         sql`DELETE FROM copos WHERE participante_id = ${id} RETURNING foto`,
+        sql`DELETE FROM mensagens_feed WHERE participante_id = ${id} RETURNING foto`,
         sql`DELETE FROM participantes WHERE id = ${id} RETURNING foto_perfil AS foto`,
       ]);
       if (!perfis.length) return null;
-      const fotos = [...registros, ...perfis] as { foto: string | null }[];
+      const fotos = [...registros, ...publicacoes, ...perfis] as { foto: string | null }[];
       return fotos.map((r) => r.foto).filter((f): f is string => !!f);
     },
     async limparDados(manterPerfis) {
       await migrar();
-      const [, , , , registros, , perfis = []] = await sql.transaction([
+      const [, , publicacoes, , registros, , perfis = []] = await sql.transaction([
         sql`SELECT pg_advisory_xact_lock(${TRAVA_FESTA}::bigint)`,
         sql`DELETE FROM reacoes`,
-        sql`DELETE FROM mensagens_feed`,
+        sql`DELETE FROM mensagens_feed RETURNING foto`,
         sql`UPDATE participantes p SET foto_perfil = c.foto, foto_perfil_copo_id = NULL
           FROM copos c WHERE ${manterPerfis} AND p.foto_perfil_copo_id = c.id
           AND c.participante_id = p.id AND c.foto IS NOT NULL AND NOT c.foto_oculta`,
@@ -463,7 +476,7 @@ function bancoPostgres(url: string): Banco {
         sql`DELETE FROM ajustes WHERE chave IN ('reservaLiberada', 'liderPush', 'lembretePush', 'encerradaEm')`,
         ...(manterPerfis ? [] : [sql`DELETE FROM participantes RETURNING foto_perfil AS foto`]),
       ]);
-      const rows = [...registros, ...perfis] as { foto: string | null }[];
+      const rows = [...registros, ...publicacoes, ...perfis] as { foto: string | null }[];
       return rows.map((r) => r.foto).filter((f): f is string => !!f);
     },
     async encerrarFesta() {
@@ -692,19 +705,19 @@ function bancoLocal(): Banco {
         reacoes: d.reacoes,
       };
     },
-    criarMensagem: (participanteId, texto, copoId = null) =>
+    criarMensagem: (mensagem) =>
       alterar((d) => {
-        if (d.ajustes.encerradaEm) return null;
+        if (d.ajustes.encerradaEm || d.mensagens.some((m) => m.id === mensagem.id)) return null;
         const m: MensagemFeed = {
-          id: randomUUID(),
-          participanteId,
-          texto,
-          ...(copoId ? { copoId } : {}),
+          ...mensagem,
           criadoEm: new Date().toISOString(),
         };
         d.mensagens.push(m);
         return m;
       }),
+    async mensagemPorId(id) {
+      return (await ler()).mensagens.find((m) => m.id === id) ?? null;
+    },
     async ultimaMensagem(participanteId) {
       const minhas = (await ler()).mensagens.filter((m) => m.participanteId === participanteId);
       return minhas.at(-1) ?? null;
@@ -761,10 +774,10 @@ function bancoLocal(): Banco {
     apagarMensagem: (id) =>
       alterar((d) => {
         const indice = d.mensagens.findIndex((m) => m.id === id);
-        if (indice < 0) return false;
-        d.mensagens.splice(indice, 1);
+        if (indice < 0) return null;
+        const [mensagem] = d.mensagens.splice(indice, 1);
         d.reacoes = d.reacoes.filter((r) => r.alvoTipo !== "mensagem" || r.alvoId !== id);
-        return true;
+        return mensagem;
       }),
     apagarParticipante: (id) =>
       alterar((d) => {
@@ -772,20 +785,19 @@ function bancoLocal(): Banco {
         if (!perfil) return null;
         const copos = d.copos.filter((c) => c.participanteId === id);
         const coposIds = new Set(copos.map((c) => c.id));
-        const mensagensIds = new Set(
-          d.mensagens.filter((m) => m.participanteId === id || (m.copoId && coposIds.has(m.copoId))).map((m) => m.id),
-        );
+        const mensagens = d.mensagens.filter((m) => m.participanteId === id || (m.copoId && coposIds.has(m.copoId)));
+        const mensagensIds = new Set(mensagens.map((m) => m.id));
         d.participantes = d.participantes.filter((p) => p.id !== id);
         d.copos = d.copos.filter((c) => !coposIds.has(c.id));
         d.mensagens = d.mensagens.filter((m) => !mensagensIds.has(m.id));
         d.reacoes = d.reacoes.filter((r) => r.participanteId !== id &&
           !(r.alvoTipo === "copo" ? coposIds : mensagensIds).has(r.alvoId));
         d.inscricoesPush = d.inscricoesPush.filter((i) => i.participanteId !== id);
-        return [perfil.fotoPerfil, ...copos.map((c) => c.foto)].filter((f): f is string => !!f);
+        return [perfil.fotoPerfil, ...copos.map((c) => c.foto), ...mensagens.map((m) => m.foto)].filter((f): f is string => !!f);
       }),
     limparDados: (manterPerfis) =>
       alterar((d) => {
-        const fotos = d.copos.map((c) => c.foto);
+        const fotos = [...d.copos.map((c) => c.foto), ...d.mensagens.map((m) => m.foto)];
         const preservadas = new Set<string>();
         if (!manterPerfis) {
           fotos.push(...d.participantes.map((p) => p.fotoPerfil ?? null));

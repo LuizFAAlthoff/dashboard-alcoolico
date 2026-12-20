@@ -26,9 +26,9 @@ export function endpointPushValido(endpoint: unknown): endpoint is string {
 }
 
 type Aviso = { titulo: string; mensagem: string; destino: "/feed" | "/dashboard" | "/inicio" | "/retrospectiva"; tag: string };
-type EventoPush = { tipo: "recado" | "comentario" | "selfie"; id: string; autor: string };
+type EventoPush = { tipo: "recado" | "comentario" | "selfie" | "foto"; id: string; autor: string };
 
-const tituloEvento = { recado: "Novo recado no feed", comentario: "Novo comentário no feed", selfie: "Nova selfie no feed" };
+const tituloEvento = { recado: "Novo recado no feed", comentario: "Novo comentário no feed", selfie: "Nova selfie no feed", foto: "Nova foto no feed" };
 
 async function entregar(
   inscricao: InscricaoPush,

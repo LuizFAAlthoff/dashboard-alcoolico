@@ -1,6 +1,6 @@
 import { INTERVALO_SERIE_MIN, JANELA_RITMO_MIN, MIN_REGISTROS_PREVISAO, RESERVA_LITROS } from "./config";
 import { contagensVazias } from "./reacoes";
-import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, TipoReacao } from "./types";
+import type { Ajustes, AlvoReacao, Copo, MensagemFeed, Participante, Reacao, TipoPublicacao, TipoReacao } from "./types";
 
 const fotoUrl = (chave: string | null) => (chave ? `/api/fotos/${chave}` : null);
 export const selfiePublica = (copo: Copo) => fotoUrl(copo.fotoOculta ? null : copo.foto);
@@ -245,6 +245,8 @@ export type ItemFeed =
       area: string;
       avatar: string | null;
       texto: string;
+      foto?: string | null;
+      tipoPublicacao?: TipoPublicacao | null;
       criadoEm: string;
       contagens: Record<TipoReacao, number>;
       minhasReacoes: TipoReacao[];
@@ -343,6 +345,8 @@ export function calcularFeed(
       area: autor?.area ?? "",
       avatar: avatarDe(m.participanteId),
       texto: m.texto,
+      foto: fotoUrl(m.foto ?? null),
+      tipoPublicacao: m.tipoPublicacao ?? null,
       criadoEm: m.criadoEm,
       contagens,
       minhasReacoes,
@@ -355,8 +359,8 @@ export function calcularFeed(
 
   return {
     agora: new Date(agora).toISOString(),
-    totalFotos: copos.filter((c) => c.foto && !c.fotoOculta).length,
-    totalMensagens: mensagensLivres.length,
+    totalFotos: copos.filter((c) => c.foto && !c.fotoOculta).length + mensagensLivres.filter((m) => m.foto).length,
+    totalMensagens: mensagensLivres.filter((m) => !m.tipoPublicacao).length,
     itens,
   };
 }
