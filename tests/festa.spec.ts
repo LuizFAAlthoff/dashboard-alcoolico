@@ -136,13 +136,8 @@ test("convite, estimativa no celular e acesso salvo neste aparelho", async ({ pa
     await expect(linhaAna.getByText("você", { exact: true })).toBeVisible();
     await expect(telao.getByText(/Você \(Ana Teste\):/)).toHaveCount(0);
     await telao.getByRole("button", { name: "Modo telão" }).click();
-    const qr = telao.getByRole("img", { name: "QR Code do convite da festa" });
-    await expect(qr).toBeVisible();
-    await expect.poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(telao.getByRole("group", { name: "Telas do telão" })).toBeVisible();
     expect(await telao.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(1080);
-    await telao.getByRole("button", { name: "Ampliar QR Code do convite" }).click();
-    await expect(telao.getByRole("img", { name: "QR Code ampliado do convite" })).toBeVisible();
-    await telao.getByRole("button", { name: "Fechar QR Code" }).click();
     await telao.getByRole("button", { name: "Sair do telão" }).click();
     await telao.goto("/admin");
     await telao.getByLabel("Senha de administração").fill("admin-e2e");
@@ -253,7 +248,7 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
   // Mantém as dimensões emuladas mesmo nos navegadores que redimensionam a janela ao entrar em tela cheia.
   await page.evaluate(() => Object.defineProperty(document.documentElement, "requestFullscreen", { value: undefined }));
   await page.getByRole("button", { name: "Modo telão" }).click();
-  await expect(page.getByRole("img", { name: "QR Code do convite da festa" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Telas do telão" })).toBeVisible();
   await expect(perguntas.locator("dt")).toHaveCount(4);
   // No telão, "Consumo por time" vira a corrida dos 5 primeiros times.
   const corrida = page.getByRole("region", { name: "Corrida dos times" });
@@ -288,7 +283,7 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
-test("telão alterna painel, QR Code e fotos do feed com reações", async ({ page }) => {
+test("telão alterna diretamente entre painel e fotos do feed com reações", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(convite);
   const cadastro = await page.request.post("/api/participantes", { data: { nome: "Pessoa do telão", area: "Tecnologia" } });
@@ -307,21 +302,16 @@ test("telão alterna painel, QR Code e fotos do feed com reações", async ({ pa
     headers, data: { alvoTipo: "mensagem", alvoId: mensagem.id, emoji: "coroa" },
   })).ok()).toBeTruthy();
 
-  await page.goto("/dashboard");
-  await page.evaluate(() => Object.defineProperty(document.documentElement, "requestFullscreen", { value: undefined }));
   await page.clock.install();
-  await page.getByRole("button", { name: "Modo telão" }).click();
+  await page.goto("/tv");
   const telas = page.getByRole("group", { name: "Telas do telão" });
   await expect(telas.getByRole("button", { name: "Painel", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(telas.getByRole("button")).toHaveText(["Painel", "Fotos do feed"]);
+  await expect(page.getByRole("img", { name: /QR Code/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /QR Code/ })).toHaveCount(0);
 
   // A troca de tela acontece 1 s depois, quando a cerveja da transição cobre a tela.
   await page.clock.fastForward(31_000);
-  const qr = page.getByRole("img", { name: "QR Code para entrar na festa" });
-  await expect(qr).toBeVisible();
-  await expect.poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(500);
-  await expect(qr).toBeInViewport({ ratio: 1 });
-
-  await page.clock.fastForward(13_000);
   const fotos = page.getByRole("region", { name: "Fotos do feed" });
   await expect(fotos.getByText("Um momento no telão", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Pausar apresentação" }).click();
@@ -339,9 +329,9 @@ test("telão alterna painel, QR Code e fotos do feed com reações", async ({ pa
   await page.getByRole("button", { name: "Retomar apresentação" }).click();
   await page.clock.fastForward(25_000);
   await expect(page.getByRole("region", { name: "Consumo acumulado" })).toBeVisible();
-  await telas.getByRole("button", { name: "QR Code", exact: true }).click();
+  await telas.getByRole("button", { name: "Fotos do feed", exact: true }).click();
   await page.clock.fastForward(1_000);
-  await expect(qr).toBeVisible();
+  await expect(fotos).toBeVisible();
   await telas.getByRole("button", { name: "Painel", exact: true }).click();
   await page.clock.fastForward(1_000);
   await expect(page.getByRole("region", { name: "Consumo acumulado" })).toBeVisible();
@@ -411,8 +401,6 @@ test("Foto de capa elege a foto em destaque no telão", async ({ page, browser, 
   await page.getByRole("button", { name: "Modo telão" }).click();
   await expect(page.getByRole("button", { name: "Foto em destaque" })).toBeVisible();
   await page.clock.fastForward(31_000);
-  await expect(page.getByRole("region", { name: "Entre na festa" })).toBeVisible();
-  await page.clock.fastForward(13_000);
   const destaque = page.getByRole("region", { name: "Foto em destaque" });
   await expect(destaque.getByRole("img", { name: "Foto publicada por Bia" })).toBeVisible();
   await expect(destaque.getByText("2 votos em Foto de capa!")).toBeVisible();

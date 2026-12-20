@@ -1,25 +1,23 @@
 "use client";
 
-import { BarChart3, Camera, Images, Maximize, Minimize2, Pause, Play, QrCode, Sparkles } from "lucide-react";
+import { BarChart3, Camera, Images, Maximize, Minimize2, Pause, Play, Sparkles } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { IconeReacao } from "@/components/IconesReacoes";
 import { LogoChoppBi } from "@/components/IconesChopp";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { lerResposta, num } from "@/lib/cliente";
 import { miniaturaFoto } from "@/lib/miniaturas";
 import { REACOES } from "@/lib/reacoes";
 import type { Dashboard, EventoFeed, FeedDados, ItemFeed } from "@/lib/stats";
 import { useMovimentoReduzido } from "@/lib/useMovimentoReduzido";
 import { cn } from "@/lib/utils";
-import { Bolhas, NumeroAnimado, TransicaoChopp, type FaseTransicao } from "./telao/efeitos";
+import { Bolhas, TransicaoChopp, type FaseTransicao } from "./telao/efeitos";
 import { avancarMural, MURAL_VAZIO, quadrosPara, resolverMural, type EstadoMural } from "./telao/mural";
 import { PainelTelao, type ItemAoVivo } from "./telao/PainelTelao";
 
 const CENAS = [
   { id: "painel", titulo: "Painel", icone: BarChart3, duracao: 30_000 },
-  { id: "qr", titulo: "QR Code", icone: QrCode, duracao: 12_000 },
   { id: "destaque", titulo: "Foto em destaque", icone: Camera, duracao: 10_000 },
   { id: "fotos", titulo: "Fotos do feed", icone: Images, duracao: 24_000 },
 ] as const;
@@ -32,7 +30,6 @@ const PASSO_MURAL = 1_800;
 const ATUALIZAR_FOTOS = 8_000;
 const FOTOS_NO_RODIZIO = 24;
 const DURACAO_AVISO = 6_500;
-const ROTA_QR = "/api/evento/qr";
 
 /** Chama `avancar` a cada `duracao` ms; recomeça a contagem quando `chave` muda e pausa com a aba escondida. */
 function useRotacao(ativa: boolean, duracao: number, avancar: () => void, chave?: string) {
@@ -132,7 +129,6 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
   const [selecionada, setSelecionada] = useState<IdCena>("painel");
   const [transicao, setTransicao] = useState<{ para: IdCena; fase: FaseTransicao } | null>(null);
   const [pausada, setPausada] = useState(false);
-  const [qrAberto, setQrAberto] = useState(false);
   const { fotos, destaque, carregando, recados, eventos } = useFotosTelao(pronto);
   const cenas = destaque ? CENAS : CENAS.filter(({ id }) => id !== "destaque");
   const indice = selecionada === "destaque" && !destaque
@@ -159,7 +155,7 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
     return () => clearTimeout(timer);
   }, [transicao]);
 
-  const girando = pronto && !pausada && !qrAberto && transicao?.fase !== "enche";
+  const girando = pronto && !pausada && transicao?.fase !== "enche";
   useRotacao(girando, cena.duracao, () => irPara(cenas[(indice + 1) % cenas.length].id), cena.id);
 
   const tituloTransicao = transicao ? CENAS.find(({ id }) => id === transicao.para)!.titulo : "";
@@ -172,10 +168,8 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
           <h1 className="font-display text-[1.6em] leading-none font-bold tracking-tight">CHOPP BI</h1>
           {offline && <span role="status" className="text-xs font-medium text-error">Sem conexão</span>}
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* Os controles somem quando ninguém mexe (a TV fica limpa); o QR Code continua para quem quer entrar. */}
-          <div className={cn("flex flex-wrap items-center justify-end gap-2 transition-opacity duration-700 has-[:focus-visible]:opacity-100",
-            pronto && ocioso && "opacity-0")}>
+        <div className={cn("flex flex-wrap items-center justify-end gap-2 transition-opacity duration-700 has-[:focus-visible]:opacity-100",
+          pronto && ocioso && "opacity-0")}>
           {pronto && (
             <>
               <div role="group" aria-label="Telas do telão" className="flex flex-wrap gap-1 rounded-full border border-border bg-card p-1">
@@ -212,26 +206,11 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
           <Button type="button" variant="outline" size="touch" className="rounded-full" onClick={sair}>
             <Minimize2 aria-hidden="true" /> Sair do telão
           </Button>
-          </div>
-          {pronto && cena.id === "painel" && (
-            <Dialog open={qrAberto} onOpenChange={setQrAberto}>
-              <DialogTrigger aria-label="Ampliar QR Code do convite" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={ROTA_QR} width={64} height={64} alt="QR Code do convite da festa" className="size-[3.4em] rounded-lg bg-white" />
-              </DialogTrigger>
-              <DialogContent closeLabel="Fechar QR Code" className="sm:max-w-md">
-                <DialogTitle>Escaneie para entrar na festa</DialogTitle>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={ROTA_QR} width={384} height={384} alt="QR Code ampliado do convite" className="aspect-square w-full rounded-lg bg-white" />
-              </DialogContent>
-            </Dialog>
-          )}
         </div>
       </header>
       {dados ? (
         <div className="relative min-h-0 flex-1">
           {cena.id === "painel" && <PainelTelao dados={dados} aoVivo={montarAoVivo(dados.feed, recados, eventos)} />}
-          {cena.id === "qr" && <ConviteTelao dados={dados} />}
           {cena.id === "destaque" && destaque && <DestaqueTelao foto={destaque} />}
           {cena.id === "fotos" && <MuralFotos fotos={fotos} carregando={carregando} pausada={pausada} />}
         </div>
@@ -239,33 +218,6 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
       {dados && <AvisoNovoCopo feed={dados.feed} />}
       <TransicaoChopp fase={transicao?.fase ?? null} titulo={tituloTransicao} />
     </>
-  );
-}
-
-function ConviteTelao({ dados }: { dados: Dashboard }) {
-  return (
-    <section aria-labelledby="convite-telao"
-      className="telao-cerveja relative grid h-full grid-cols-[minmax(0,1fr)_auto] items-center gap-[3em] overflow-hidden rounded-[1.4em] px-[5em] py-[2em] text-tinta">
-      <Bolhas />
-      <div className="telao-entra relative min-w-0 space-y-[1.2em]">
-        <p className="w-fit rounded-full bg-tinta px-[1em] py-[0.35em] text-[1.2em] font-semibold text-cerveja">Ainda não entrou?</p>
-        <h2 id="convite-telao" className="font-display text-[6.5em] leading-[0.95] font-bold tracking-tight">Entre na festa</h2>
-        <ol className="space-y-[0.5em] text-[1.7em] font-medium">
-          <li>1. Aponte a câmera do celular para o QR Code</li>
-          <li>2. Coloque seu nome e o seu time</li>
-          <li>3. Registre cada copo e poste suas fotos</li>
-        </ol>
-        <p className="text-[1.5em]">
-          <strong className="font-display text-[1.6em] tabular-nums"><NumeroAnimado valor={dados.kpis.participantes} /></strong>{" "}
-          {dados.kpis.participantes === 1 ? "pessoa já entrou" : "pessoas já entraram"}
-        </p>
-      </div>
-      <div className="telao-entra relative rounded-[1.6em] bg-white p-[1.2em] shadow-[0_1.5em_3em_-1em_rgba(90,45,0,0.45)]" style={{ animationDelay: "150ms" }}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={ROTA_QR} width={480} height={480} alt="QR Code para entrar na festa"
-          className="size-[min(70dvh,40vw)] max-w-full [image-rendering:pixelated]" />
-      </div>
-    </section>
   );
 }
 
