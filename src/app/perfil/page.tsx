@@ -356,7 +356,7 @@ export default function PerfilPage() {
                                       {Object.entries(TIPOS_REGISTRO).map(([tipo, rotulo]) => <option key={tipo} value={tipo}>{rotulo}</option>)}
                                     </select>
                                   </label>
-                                  <p className="text-xs text-muted-foreground">Chopp conta no ranking e no estoque.</p>
+                                  <p className="text-xs text-muted-foreground">Chopp e drink contam no ranking. O estoque contabiliza o chopp.</p>
                                   <Button type="submit" size="touch" disabled={Boolean(editandoFoto)}>
                                     {editandoFoto === foto.id ? "Salvando…" : "Salvar tipo"}
                                   </Button>

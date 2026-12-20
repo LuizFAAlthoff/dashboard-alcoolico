@@ -6,7 +6,7 @@ import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/conf
 import { db } from "@/lib/db";
 import { equipeOficial, MAX_EQUIPES_EXTRAS, nomeEquipeNova } from "@/lib/equipes";
 import { ehGenero, generoDe } from "@/lib/genero";
-import { chaveArea, chaveNome } from "@/lib/stats";
+import { chaveArea, chaveNome, ehDrink } from "@/lib/stats";
 import { apagarFotos, fotoUrl } from "@/lib/fotos";
 import { avisarMissao, avisarMudancaPodio, avisarRetrospectiva } from "@/lib/notificacoes";
 import { DURACAO_RECUPERACAO_MINUTOS, gerarCodigoRecuperacao, hashRecuperacao } from "@/lib/recuperacao";
@@ -190,7 +190,6 @@ async function _POST(req: Request) {
       }
       const copo = await db.corrigirCopo(id, { volumeMl, fotoOculta });
       if (!copo) return Response.json({ erro: "Registro de copo não encontrado." }, { status: 404 });
-      if (volumeMl !== undefined) avisarMudancaPodio();
       return Response.json({ volumeMl: copo.volumeMl ?? null, fotoOculta: Boolean(copo.fotoOculta) });
     }
     case "apagarCopo": {
@@ -201,6 +200,7 @@ async function _POST(req: Request) {
     }
     case "apagarMensagem": {
       const mensagem = await db.apagarMensagem(String(body.id ?? ""));
+      if (mensagem && ehDrink(mensagem)) avisarMudancaPodio();
       if (mensagem?.foto) await apagarFotos([mensagem.foto]);
       return Response.json({ ok: Boolean(mensagem) });
     }

@@ -332,7 +332,7 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
     "Quem mais movimentou o feed?",
   ]);
   await expect(perguntas.locator("dd")).toHaveCount(8);
-  await expect(perguntas.locator("dd").nth(1)).toContainText("2 copos");
+  await expect(perguntas.locator("dd").nth(1)).toContainText("2 bebidas");
 
   // Mantém as dimensões emuladas mesmo nos navegadores que redimensionam a janela ao entrar em tela cheia.
   await page.evaluate(() => Object.defineProperty(document.documentElement, "requestFullscreen", { value: undefined }));
@@ -370,6 +370,60 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
   await expect(perguntas.locator("dt")).toHaveCount(8);
   await expect(perguntas.getByText("Quem mais bebeu na última hora?")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("consumo por time classifica por total e média no painel e alterna no telão", async ({ page }) => {
+  await page.goto(convite);
+  const foto = { name: "selfie.png", mimeType: "image/png", buffer: await readFile(selfie) };
+  for (const [indice, area] of ["Vendas", "Vendas", "Tecnologia", "Vendas", "Vendas"].entries()) {
+    const cadastro = await page.request.post("/api/participantes", {
+      data: { nome: `Participante da corrida ${indice + 1}`, area },
+    });
+    expect(cadastro.ok()).toBeTruthy();
+    const { token } = await cadastro.json();
+    const headers = { "x-token": token };
+    if (indice < 3) {
+      expect((await page.request.post("/api/copos", { headers, multipart: { foto } })).ok()).toBeTruthy();
+    }
+    if (indice === 3) {
+      expect((await page.request.post("/api/feed/mensagens", {
+        headers, multipart: { tipo: "drink", texto: "Brinde do time" },
+      })).ok()).toBeTruthy();
+    }
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/dashboard");
+  const times = page.getByRole("region", { name: "Consumo por time" });
+  const primeiro = times.getByRole("listitem").first();
+  await expect(times.getByRole("button", { name: "Total de bebidas", pressed: true })).toBeVisible();
+  await expect(primeiro).toHaveText(/Vendas.*3 bebidas/);
+  await times.getByRole("button", { name: "Média por pessoa" }).click();
+  await expect(primeiro).toHaveText(/Tecnologia.*1,0 por pessoa/);
+  await expect(times.getByRole("listitem").last()).toHaveText(/Vendas.*0,8 por pessoa/);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expect(times.getByRole("button", { name: "Média por pessoa", pressed: true })).toBeVisible();
+  await times.getByRole("button", { name: "Total de bebidas" }).click();
+  await expect(primeiro).toHaveText(/Vendas.*3 bebidas/);
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.clock.install();
+  await page.goto("/tv");
+  const corrida = page.getByRole("region", { name: "Corrida dos times" });
+  const lider = corrida.getByRole("listitem").first();
+  await expect(corrida.getByText("Total de bebidas", { exact: true })).toBeVisible();
+  await expect(lider).toHaveText(/Vendas.*3 bebidas/);
+  await page.clock.fastForward(8_000);
+  await expect(corrida.getByText("Média por pessoa", { exact: true })).toBeVisible();
+  await expect(lider).toHaveText(/Tecnologia.*1,0 por pessoa/);
+  await page.getByRole("button", { name: "Pausar apresentação" }).click();
+  await page.clock.fastForward(8_000);
+  await expect(corrida.getByText("Média por pessoa", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retomar apresentação" }).click();
+  await page.clock.fastForward(8_000);
+  await expect(page.getByRole("region", { name: /Ranking de drinks/ })).toBeVisible();
+  await page.clock.fastForward(8_000);
+  await expect(lider).toHaveText(/Vendas.*3 bebidas/);
 });
 
 test("telão alterna diretamente entre painel e fotos do feed com reações", async ({ page }) => {
@@ -526,11 +580,6 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
       multipart: { foto },
     });
     expect(registro.ok()).toBeTruthy();
-    if (nome === "Bia do Feed") {
-      // Todo copo vale 300 ml; a organização corrige o volume da Bia para ela liderar.
-      const { copo } = await registro.json();
-      expect((await page.request.post("/api/admin", { headers: admin, data: { acao: "corrigirCopo", id: copo.id, volumeMl: 375 } })).ok()).toBeTruthy();
-    }
     if (nome === nomes[0]) {
       await page.context().addCookies([{ name: "chopp_bi_token", value: token, url: baseURL! }]);
     }
@@ -592,7 +641,7 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
   expect(await reacoes.evaluate((grupo) => grupo.scrollWidth)).toBeLessThanOrEqual(await reacoes.evaluate((grupo) => grupo.clientWidth));
 
   const painel = await (await page.request.get("/api/dashboard")).json();
-  expect(painel.ranking.map((pessoa: { nome: string }) => pessoa.nome)).toEqual(["Bia do Feed", "Ana do Feed"]);
+  expect(painel.ranking.map((pessoa: { nome: string }) => pessoa.nome)).toEqual(["Ana do Feed", "Bia do Feed"]);
   await page.goto("/linha-do-tempo");
   await page.getByRole("tab", { name: "Times" }).click();
   await expect(page.getByRole("tab", { name: "Times" })).toHaveAttribute("aria-selected", "true");
@@ -615,7 +664,7 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
   await expect(page.getByRole("heading", { name: "Linha do tempo" })).toBeVisible();
 });
 
-test("publica foto, água e drink no feed sem contar como chopp", async ({ page, baseURL }) => {
+test("drink entra no ranking e foto, água e drink não consomem o estoque de chopp", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto(convite);
   const cadastro = await page.request.post("/api/participantes", { data: { nome: "Pessoa dos momentos", area: "Tecnologia" } });
@@ -671,9 +720,10 @@ test("publica foto, água e drink no feed sem contar como chopp", async ({ page,
   expect(feed.itens.find((item: { tipoPublicacao: string }) => item.tipoPublicacao === "agua"))
     .toMatchObject({ texto: "Pausa para hidratar", foto: null });
   const perfil = await (await page.request.get("/api/eu", { headers })).json();
-  expect(perfil).toMatchObject({ copos: 0, litros: 0, ultimoCopo: ultimoCopo.ultimoCopo });
+  expect(perfil).toMatchObject({ copos: 0, litros: 0, posicao: 1, ultimoCopo: ultimoCopo.ultimoCopo });
   const painelDepois = await (await page.request.get("/api/dashboard")).json();
-  expect(painelDepois.ranking).toEqual(painelAntes.ranking);
+  expect(painelDepois.ranking[0]).toMatchObject({ bebidas: 1, drinks: 1, copos: 0, litros: 0 });
+  expect(painelDepois.areas[0]).toMatchObject({ bebidas: 1, copos: 0, litros: 0, mediaBebidasPorPessoa: 1 });
   expect(painelDepois.kpis).toMatchObject({
     copos: painelAntes.kpis.copos,
     litros: painelAntes.kpis.litros,
@@ -1546,9 +1596,8 @@ test("dinâmicas: narração no feed, medalhas, perguntas temáticas e resumo da
   await registrar(ana);
   const copoBia = await registrar(time[0]);
   await registrar(time[1]);
-  const copoDuda = await registrar(time[2]);
-  // Pódio cheio (Ana, Bia, Caio); com o copo corrigido para 400 ml, Duda passa todo mundo e vira narração no feed.
-  expect((await request.post("/api/admin", { headers: admin, data: { acao: "corrigirCopo", id: copoDuda.id, volumeMl: 400 } })).ok()).toBeTruthy();
+  await registrar(time[2]);
+  // Pódio cheio (Ana, Bia, Caio); o drink de Duda muda a liderança.
   expect((await request.post("/api/feed/mensagens", { headers: { "x-token": ana }, multipart: { tipo: "agua", texto: "Água!" } })).ok()).toBeTruthy();
   expect((await request.post("/api/feed/mensagens", { headers: { "x-token": time[0] }, data: { texto: "Bora, Dados!" } })).ok()).toBeTruthy();
   for (const quem of [time[2], time[1]]) {

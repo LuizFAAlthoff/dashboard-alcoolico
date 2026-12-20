@@ -36,11 +36,11 @@ async function _GET(req: Request) {
   if (!eu) return Response.json({ erro: "Entre na festa para gerar seu resumo." }, { status: 401 });
 
   const [{ participantes, copos, mensagens, reacoes }, ajustes, imagemLogo] = await Promise.all([db.listarFeed(), db.ajustes(), logo(req)]);
-  const painel = calcularDashboard(participantes, copos, ajustes, ajustes.encerradaEm ? Date.parse(ajustes.encerradaEm) : undefined);
+  const painel = calcularDashboard(participantes, copos, ajustes, mensagens, ajustes.encerradaEm ? Date.parse(ajustes.encerradaEm) : undefined);
   const medalhas = calcularSocial(participantes, copos, mensagens, reacoes).medalhas[eu.id] ?? [];
   const indice = painel.ranking.findIndex((r) => r.id === eu.id);
   const linha = indice >= 0 ? painel.ranking[indice] : null;
-  const posicao = linha && linha.copos > 0 ? indice + 1 : null;
+  const posicao = linha && linha.bebidas > 0 ? indice + 1 : null;
   const aguas = mensagens.filter((m) => m.participanteId === eu.id && m.tipoPublicacao === "agua").length;
   const meusCopos = linha?.copos ?? 0;
 

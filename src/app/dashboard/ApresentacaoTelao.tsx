@@ -210,7 +210,7 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
       </header>
       {dados ? (
         <div className="relative min-h-0 flex-1">
-          {cena.id === "painel" && <PainelTelao dados={dados} aoVivo={montarAoVivo(dados.feed, recados, eventos)} />}
+          {cena.id === "painel" && <PainelTelao dados={dados} aoVivo={montarAoVivo(dados.feed, recados, eventos)} pausado={pausada} />}
           {cena.id === "destaque" && destaque && <DestaqueTelao foto={destaque} />}
           {cena.id === "fotos" && <MuralFotos fotos={fotos} carregando={carregando} pausada={pausada} />}
         </div>

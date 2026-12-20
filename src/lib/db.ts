@@ -349,16 +349,20 @@ function bancoPostgres(url: string): Banco {
       await migrar();
       const [, gravados] = (await sql.transaction([
         sql`SELECT pg_advisory_xact_lock(1697062191)`,
-        sql`WITH anterior AS (SELECT valor FROM ajustes WHERE chave = 'podioPush')
+        sql`WITH anterior AS (SELECT valor FROM ajustes WHERE chave = 'podioPush'),
+          bebidas AS (
+            SELECT participante_id, criado_em FROM copos
+            UNION ALL
+            SELECT participante_id, criado_em FROM mensagens_feed
+              WHERE tipo_publicacao = 'drink' AND copo_id IS NULL AND mensagem_id IS NULL
+          )
           INSERT INTO ajustes (chave, valor)
           SELECT 'podioPush', COALESCE((
             SELECT string_agg(id, ',' ORDER BY ordem) FROM (
               SELECT p.id, row_number() OVER (
-                ORDER BY count(*) DESC,
-                  sum(COALESCE(c.volume_ml, (SELECT valor::double precision FROM ajustes WHERE chave = 'copoMl'), ${DEFAULTS.copoMl})) DESC,
-                  date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
+                ORDER BY count(*) DESC, date_trunc('milliseconds', max(c.criado_em)), p.nome, p.id
               ) AS ordem
-              FROM participantes p JOIN copos c ON c.participante_id = p.id
+              FROM participantes p JOIN bebidas c ON c.participante_id = p.id
               GROUP BY p.id, p.nome
               ORDER BY ordem
               LIMIT 3
@@ -838,7 +842,7 @@ function bancoLocal(): Banco {
     }),
     registrarPodioPush: (somenteInicializar = false) => alterar((d) => {
       if (somenteInicializar && d.podioPush !== undefined) return null;
-      const depois = podioAtual(d.participantes, d.copos, d.ajustes.copoMl ?? DEFAULTS.copoMl);
+      const depois = podioAtual(d.participantes, d.copos, d.mensagens);
       const antes = d.podioPush;
       d.podioPush = depois;
       if (somenteInicializar || antes === undefined || antes.join() === depois.join()) return null;

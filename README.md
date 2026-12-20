@@ -37,6 +37,8 @@ Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
 
 ### Dinâmicas da festa
 
+- **Ranking:** cada chopp e cada drink valem um ponto no ranking individual e por time. O consumo de chopp alimenta o estoque e o gráfico.
+
 - **Forecast do barril:** com amostra suficiente, o painel e o início mostram “Nesse ritmo, o chopp acaba às …” ou que o chopp dura até o fim da festa.
 - **Narração no feed:** cards “CHOPP BI informa” calculados a partir dos registros: primeiro copo, metade/1/4/10% do barril, barril seco, viradas na liderança de times e de pessoas (mínimo de 3 copos e 10 minutos entre viradas do mesmo tipo). Nada é gravado no banco: apagar um copo recalcula a narração.
 - **Medalhas:** Early Adopter (primeiro copo), Hidratação em dia (água depois de um chopp), Influencer da Confra (foto com mais reações), Time Completo (time com 2+ pessoas, todas com algum registro) e Saideira (último copo). Aparecem no ranking, no pódio e em **Meu perfil**.

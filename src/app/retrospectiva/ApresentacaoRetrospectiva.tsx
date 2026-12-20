@@ -233,7 +233,7 @@ function Apresentacao({ dados, previa, retorno }: {
                     <AvatarPessoa foto={pessoa.foto} nome={pessoa.nome} className="size-12 sm:size-20" />
                     <div className="min-w-0">
                       <p className="wrap-anywhere font-bold sm:text-xl">{pessoa.nome}</p>
-                      <p className="wrap-anywhere text-sm text-muted-foreground">{pessoa.area} · {num(pessoa.copos)} {pessoa.copos === 1 ? "copo" : "copos"}</p>
+                      <p className="wrap-anywhere text-sm text-muted-foreground">{pessoa.area} · {num(pessoa.bebidas)} {pessoa.bebidas === 1 ? "bebida" : "bebidas"}</p>
                     </div>
                   </li>
                 ))}
