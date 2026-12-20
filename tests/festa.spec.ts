@@ -263,7 +263,7 @@ test("painel desktop e telão mantêm indicadores, gráfico e rankings dentro da
     await page.setViewportSize({ width, height });
     // Pódio (1 item) + as linhas que couberem; quem não cabe vira "e mais N no placar".
     await expect.poll(async () => {
-      const itens = await ranking.getByRole("listitem").allInnerTexts();
+      const itens = await ranking.getByRole("list").first().getByRole("listitem").allInnerTexts();
       const resto = Number(itens.at(-1)?.match(/^e mais (\d+) no placar$/)?.[1] ?? 0);
       const linhas = itens.length - 1 - (resto ? 1 : 0);
       return { cabemPeloMenos4: linhas >= 4, total: 3 + linhas + resto };

@@ -10,12 +10,12 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { lerResposta, num } from "@/lib/cliente";
 import { miniaturaFoto } from "@/lib/miniaturas";
 import { REACOES } from "@/lib/reacoes";
-import type { Dashboard, FeedDados, ItemFeed } from "@/lib/stats";
+import type { Dashboard, EventoFeed, FeedDados, ItemFeed } from "@/lib/stats";
 import { useMovimentoReduzido } from "@/lib/useMovimentoReduzido";
 import { cn } from "@/lib/utils";
 import { Bolhas, NumeroAnimado, TransicaoChopp, type FaseTransicao } from "./telao/efeitos";
 import { avancarMural, MURAL_VAZIO, quadrosPara, resolverMural, type EstadoMural } from "./telao/mural";
-import { PainelTelao } from "./telao/PainelTelao";
+import { PainelTelao, type ItemAoVivo } from "./telao/PainelTelao";
 
 const CENAS = [
   { id: "painel", titulo: "Painel", icone: BarChart3, duracao: 30_000 },
@@ -104,7 +104,7 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
   const [transicao, setTransicao] = useState<{ para: IdCena; fase: FaseTransicao } | null>(null);
   const [pausada, setPausada] = useState(false);
   const [qrAberto, setQrAberto] = useState(false);
-  const { fotos, destaque, carregando } = useFotosTelao(pronto);
+  const { fotos, destaque, carregando, recados, eventos } = useFotosTelao(pronto);
   const cenas = destaque ? CENAS : CENAS.filter(({ id }) => id !== "destaque");
   const indice = selecionada === "destaque" && !destaque
     ? cenas.findIndex(({ id }) => id === "fotos")
@@ -197,7 +197,7 @@ export function ApresentacaoTelao({ children, dados, offline, sair, telaCheia }:
       </header>
       {dados ? (
         <div className="relative min-h-0 flex-1">
-          {cena.id === "painel" && <PainelTelao dados={dados} />}
+          {cena.id === "painel" && <PainelTelao dados={dados} aoVivo={montarAoVivo(dados.feed, recados, eventos)} />}
           {cena.id === "qr" && <ConviteTelao dados={dados} />}
           {cena.id === "destaque" && destaque && <DestaqueTelao foto={destaque} />}
           {cena.id === "fotos" && <MuralFotos fotos={fotos} carregando={carregando} pausada={pausada} />}
@@ -237,7 +237,8 @@ function ConviteTelao({ dados }: { dados: Dashboard }) {
 }
 
 function useFotosTelao(ativa: boolean) {
-  const [feed, setFeed] = useState<{ fotos: ItemFeed[]; destaque: ItemFeed | null }>({ fotos: [], destaque: null });
+  const [feed, setFeed] = useState<{ fotos: ItemFeed[]; destaque: ItemFeed | null; recados: ItemFeed[]; eventos: EventoFeed[] }>(
+    { fotos: [], destaque: null, recados: [], eventos: [] });
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
@@ -247,9 +248,14 @@ function useFotosTelao(ativa: boolean) {
     async function carregar() {
       try {
         const resposta = await fetch("/api/feed", { cache: "no-store", signal: controle.signal });
-        const { itens, fotoDestaque } = await lerResposta<FeedDados>(resposta);
+        const { itens, fotoDestaque, eventos } = await lerResposta<FeedDados>(resposta);
         if (!controle.signal.aborted) {
-          setFeed({ fotos: itens.filter((item) => item.foto).slice(0, FOTOS_NO_RODIZIO), destaque: fotoDestaque ?? null });
+          setFeed({
+            fotos: itens.filter((item) => item.foto).slice(0, FOTOS_NO_RODIZIO),
+            destaque: fotoDestaque ?? null,
+            recados: itens.filter((item) => item.tipo === "mensagem").slice(0, 10),
+            eventos: eventos ?? [],
+          });
         }
       } catch {
         // Retém as últimas fotos recebidas durante uma falha temporária.
@@ -268,6 +274,30 @@ function useFotosTelao(ativa: boolean) {
   }, [ativa]);
 
   return { ...feed, carregando };
+}
+
+const ICONE_EVENTO: Record<EventoFeed["tipo"], string> = { primeiro: "🚀", lider: "👑", "virada-time": "🔥", estoque: "🛢️" };
+const ICONE_RECADO: Record<string, string> = { agua: "💧", drink: "🍹", foto: "📸" };
+
+/** Junta viradas, marcos, copos e recados numa linha do tempo, do mais recente para o mais antigo. */
+function montarAoVivo(copos: Dashboard["feed"], recados: ItemFeed[], eventos: EventoFeed[]): ItemAoVivo[] {
+  const itens: ItemAoVivo[] = [
+    ...eventos.map((e) => ({ id: `evento-${e.id}`, icone: ICONE_EVENTO[e.tipo] ?? "📣", texto: e.texto, criadoEm: e.criadoEm, destaque: true })),
+    ...copos.map((c) => ({
+      id: `copo-${c.id}`, icone: "🍺", nome: c.nome, foto: c.foto, criadoEm: c.criadoEm,
+      texto: `${c.nome} pegou o ${num(c.n)}º copo`,
+    })),
+    ...recados.flatMap((r) => {
+      if (r.tipo !== "mensagem") return [];
+      const tipo = r.tipoPublicacao ?? "";
+      const texto = tipo === "agua" ? `${r.nome} se hidratou com um copo de água`
+        : tipo === "drink" ? `${r.nome} pegou um drink`
+        : r.texto ? `${r.nome}: “${r.texto}”`
+        : `${r.nome} postou uma foto`;
+      return [{ id: `recado-${r.id}`, icone: ICONE_RECADO[tipo] ?? (r.foto ? "📸" : "💬"), nome: r.nome, foto: r.avatar, criadoEm: r.criadoEm, texto }];
+    }),
+  ];
+  return itens.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)).slice(0, 12);
 }
 
 const legendaDe = (foto: ItemFeed) => (foto.tipo === "copo" ? foto.legenda : foto.texto);
