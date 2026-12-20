@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { Creditos } from "@/components/Creditos";
+import { esquecerResumoPerfil } from "@/components/LinkPerfil";
 import { EditarPerfil } from "@/components/EditarPerfil";
 import { LogoChoppBi } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
@@ -122,6 +123,7 @@ export default function PerfilPage() {
     if (!token || lerToken() !== token) throw new Error("Entre novamente para editar seu perfil.");
     const resposta = await fetch("/api/eu", { method: "PATCH", headers: { "x-token": token }, body: dados });
     const atualizado = await lerResposta<Eu>(resposta);
+    esquecerResumoPerfil(token);
     if (lerToken() === token) {
       setEu(atualizado);
       setPerfilSalvo(true);

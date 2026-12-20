@@ -93,8 +93,19 @@ export function PerguntasTematicas({ dados, headingId, compacto = false }: { dad
   const perguntas = compacto ? PERGUNTAS.filter((p) => PERGUNTAS_SOCIAIS.has(p.id) === sociais) : PERGUNTAS;
   return (
     <Card role="region" aria-labelledby={headingId} className="min-w-0 gap-2 border border-border bg-card ring-0">
-      <CardHeader>
+      <CardHeader className="flex items-center justify-between gap-2">
         <h2 id={headingId} className="text-base font-semibold tracking-tight">Perguntas temáticas</h2>
+        {compacto && (
+          // Mostra que as perguntas se alternam: sem isso parece que só existem as da tela atual.
+          <span className="flex items-center gap-1.5" aria-label={`Página ${sociais ? 2 : 1} de 2`} role="img">
+            {[false, true].map((pagina) => (
+              <span
+                key={String(pagina)}
+                className={`h-1.5 rounded-full transition-all duration-500 ${pagina === sociais ? "w-4 bg-primary" : "w-1.5 bg-border"}`}
+              />
+            ))}
+          </span>
+        )}
       </CardHeader>
       <CardContent>
         <dl className="divide-y divide-border">

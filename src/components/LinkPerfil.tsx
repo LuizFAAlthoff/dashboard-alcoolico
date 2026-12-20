@@ -11,6 +11,13 @@ type Resumo = { nome: string; fotoPerfil: string | null };
 
 // Uma consulta por token durante a sessão da página: o avatar aparece em várias telas.
 const cache = new Map<string, Promise<Resumo | null>>();
+const EVENTO_RESUMO = "chopp:resumo-perfil";
+
+/** Chame depois de mudar nome ou foto: o avatar do topo busca o perfil de novo. */
+export function esquecerResumoPerfil(token: string) {
+  cache.delete(token);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_RESUMO));
+}
 
 function buscarResumo(token: string) {
   let pedido = cache.get(token);
@@ -38,9 +45,12 @@ export function LinkPerfil({ className }: { className?: string }) {
   useEffect(() => {
     if (!token) return;
     let ativo = true;
-    void buscarResumo(token).then((r) => ativo && setResumo(r));
+    const carregar = () => void buscarResumo(token).then((r) => ativo && setResumo(r));
+    carregar();
+    window.addEventListener(EVENTO_RESUMO, carregar);
     return () => {
       ativo = false;
+      window.removeEventListener(EVENTO_RESUMO, carregar);
     };
   }, [token]);
 

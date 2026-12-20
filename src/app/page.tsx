@@ -8,6 +8,7 @@ import { LogoChoppBi } from "@/components/IconesChopp";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { CameraAvatar, type FotoAvatar } from "@/components/CameraAvatar";
 import { Creditos } from "@/components/Creditos";
+import { esquecerResumoPerfil } from "@/components/LinkPerfil";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -45,7 +46,8 @@ function CadastroConteudo() {
   const tentativa = useRef<{ nome: string; area: string; id: string } | null>(null);
 
   useEffect(() => {
-    if (!token) return;
+    // Durante o cadastro quem navega é o próprio envio, depois de mandar a foto do perfil.
+    if (!token || envio.current) return;
     const controle = new AbortController();
 
     fetch("/api/eu", { headers: { "x-token": token }, signal: controle.signal })
@@ -126,6 +128,7 @@ function CadastroConteudo() {
         formulario.set("area", areaDigitada);
         formulario.set("foto", fotoPerfil.blob, "perfil.jpg");
         await fetch("/api/eu", { method: "PATCH", headers: { "x-token": dados.token }, body: formulario }).catch(() => null);
+        esquecerResumoPerfil(dados.token);
       }
       router.replace(destino);
     } catch (falha) {
@@ -180,7 +183,11 @@ function CadastroConteudo() {
 
           <div className="space-y-2.5">
             <Field data-invalid={erroNome} className="gap-1.5">
-              <FieldLabel htmlFor="nome">Seu nome</FieldLabel>
+              {/* O aviso fica na linha do rótulo: aparecer ou sumir não empurra o campo de baixo no meio do toque. */}
+              <div className="flex min-h-5 items-baseline justify-between gap-2">
+                <FieldLabel htmlFor="nome">Seu nome</FieldLabel>
+                {erroNome && <FieldError id="nome-erro" className="text-right text-xs text-error">Informe pelo menos 2 caracteres.</FieldError>}
+              </div>
               <Input
                 id="nome"
                 value={nome}
@@ -193,15 +200,14 @@ function CadastroConteudo() {
                 placeholder="Nome ou apelido"
                 className="h-11 bg-card px-3 text-base md:text-base"
               />
-              {erroNome && <FieldError id="nome-erro" className="text-error">Informe pelo menos 2 caracteres.</FieldError>}
             </Field>
 
             <Field data-invalid={erroArea} className="gap-1.5">
-              <FieldLabel htmlFor="area">Área ou time</FieldLabel>
+              <div className="flex min-h-5 items-baseline justify-between gap-2">
+                <FieldLabel htmlFor="area">Área ou time</FieldLabel>
+                {erroArea && <FieldError id="area-erro" className="text-right text-xs text-error">Escolha sua equipe.</FieldError>}
+              </div>
               <SeletorEquipe id="area" valor={area} aoMudar={setArea} invalido={erroArea} descricao={erroArea ? "area-erro" : undefined} className="h-11" />
-              {erroArea && (
-                <FieldError id="area-erro" className="text-error">Escolha sua equipe.</FieldError>
-              )}
             </Field>
           </div>
 

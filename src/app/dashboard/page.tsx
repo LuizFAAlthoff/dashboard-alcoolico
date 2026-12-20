@@ -300,7 +300,8 @@ export default function Painel() {
                   dados={dados.ranking}
                   medalhas={dados.social?.medalhas}
                   limite={modoTelao ? limiteTelao : LIMITE_RANKING_DESKTOP}
-                  meuId={meuId}
+                  /* No telão a TV pode estar logada em alguém: sem destaque de "você" para todo mundo ver. */
+                  meuId={modoTelao ? undefined : meuId}
                   compacto={modoTelao}
                 />
               </CardContent>
