@@ -7,7 +7,7 @@ import { AvatarPessoa } from "@/components/AvatarPessoa";
 import { IconeCopos, IconeLitros, IconeParticipantes, IconeRitmo } from "@/components/IconesChopp";
 import { MedalhasCompactas } from "@/components/Medalhas";
 import type { MedalhaId } from "@/lib/medalhas";
-import { num } from "@/lib/cliente";
+import { hora, num } from "@/lib/cliente";
 import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,19 @@ const tituloCartao = "font-display text-[1.35em] leading-none font-bold tracking
 /** Entrada em cascata: cada bloco aparece um pouco depois do anterior. */
 const atraso = (ordem: number) => ({ animationDelay: `${ordem * 90}ms` });
 
-export function PainelTelao({ dados }: { dados: Dashboard }) {
+/** Acontecimentos recentes da festa (viradas, marcos do barril, copos e recados). */
+export type ItemAoVivo = {
+  id: string;
+  icone: string;
+  texto: string;
+  /** Quem fez (para mostrar a foto); vazio nos avisos gerais. */
+  nome?: string;
+  foto?: string | null;
+  criadoEm: string;
+  destaque?: boolean;
+};
+
+export function PainelTelao({ dados, aoVivo = [] }: { dados: Dashboard; aoVivo?: ItemAoVivo[] }) {
   return (
     <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-[0.9em]">
       <section aria-label="Resumo de consumo" className="grid min-w-0 grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.55fr)] gap-[0.9em]">
@@ -49,7 +61,7 @@ export function PainelTelao({ dados }: { dados: Dashboard }) {
             <Perguntas dados={dados} />
           </div>
         </div>
-        <Ranking dados={dados.ranking} medalhas={dados.social?.medalhas} />
+        <Ranking dados={dados.ranking} medalhas={dados.social?.medalhas} aoVivo={aoVivo} />
       </div>
     </div>
   );
@@ -166,7 +178,7 @@ function Times({ dados }: { dados: Dashboard["areas"] }) {
       {areas.length ? (
         <ol className="mt-[0.6em] flex min-h-0 flex-1 flex-col">
           {areas.map((area, i) => (
-            <li key={area.area} ref={registrar(area.area)} className="flex min-h-0 flex-1 flex-col justify-center gap-[0.3em]">
+            <li key={area.area} ref={registrar(area.area)} className="flex max-h-[4.2em] min-h-0 flex-1 flex-col justify-center gap-[0.3em]">
               <div className="flex items-baseline justify-between gap-[0.5em]">
                 <p className="truncate text-[1.1em] font-semibold">
                   <span className="mr-[0.35em] font-display text-muted-foreground tabular-nums">{i + 1}</span>{area.area}
@@ -236,7 +248,7 @@ const medalhaProporcional = "[&>span[aria-hidden]]:size-[1.15em] [&_svg]:size-[0
 
 /** Quantas linhas cabem abaixo do pódio, recalculado quando a tela muda de tamanho. */
 function useLinhasQueCabem() {
-  const lista = useRef<HTMLOListElement>(null);
+  const lista = useRef<HTMLDivElement>(null);
   const podio = useRef<HTMLLIElement>(null);
   const [linhas, setLinhas] = useState(7);
   useEffect(() => {
@@ -263,7 +275,7 @@ const CORES_PODIO = [
 const ORDEM_PODIO = [1, 0, 2];
 const ALTURA_DEGRAU = ["h-[3.4em]", "h-[2.4em]", "h-[1.7em]"];
 
-function Ranking({ dados, medalhas }: { dados: Dashboard["ranking"]; medalhas?: Record<string, MedalhaId[]> }) {
+function Ranking({ dados, medalhas, aoVivo }: { dados: Dashboard["ranking"]; medalhas?: Record<string, MedalhaId[]>; aoVivo: ItemAoVivo[] }) {
   const pessoas = dados.filter((p) => p.copos > 0);
   const podio = pessoas.slice(0, 3);
   const { lista: refLista, podio: refPodio, linhas } = useLinhasQueCabem();
@@ -271,14 +283,17 @@ function Ranking({ dados, medalhas }: { dados: Dashboard["ranking"]; medalhas?: 
   const registrar = useReordenacao(lista.map((p) => p.id).join("|"));
   const montado = useMontado();
   const restantes = pessoas.length - podio.length - lista.length;
+  // Sobrando pelo menos duas linhas abaixo do ranking, o espaço vira o "Ao vivo na festa".
+  const mostrarAoVivo = aoVivo.length > 0 && linhas - lista.length >= 2;
   return (
     <section role="region" aria-labelledby="ranking-individual" style={atraso(8)} className={cn(cartao, "telao-entra flex min-h-0 flex-col p-[0.9em]")}>
       <div className="flex items-baseline justify-between gap-[0.6em]">
         <h2 id="ranking-individual" className={tituloCartao}>Ranking individual</h2>
         <p className="text-[0.95em] text-muted-foreground tabular-nums">{num(pessoas.length)} {pessoas.length === 1 ? "pessoa" : "pessoas"} no placar</p>
       </div>
+      <div ref={refLista} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {pessoas.length ? (
-        <ol ref={refLista} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ol className="flex shrink-0 flex-col">
           <li ref={refPodio} className="grid shrink-0 grid-cols-3 items-end gap-[0.6em] pt-[1.5em]">
             <span className="sr-only">Pódio</span>
             {ORDEM_PODIO.map((indice) => {
@@ -306,7 +321,7 @@ function Ranking({ dados, medalhas }: { dados: Dashboard["ranking"]; medalhas?: 
           </li>
           {lista.map((pessoa, i) => (
             <li key={pessoa.id} ref={registrar(pessoa.id)}
-              className="relative grid min-h-[3.1em] flex-1 grid-cols-[1.8em_auto_minmax(0,1fr)_auto] items-center gap-[0.6em] border-b border-border/70 px-[0.3em] last:border-b-0">
+              className="relative grid h-[3.1em] shrink-0 grid-cols-[1.8em_auto_minmax(0,1fr)_auto] items-center gap-[0.6em] border-b border-border/70 px-[0.3em] last:border-b-0">
               {montado && <span key={`${pessoa.id}-${pessoa.copos}`} aria-hidden="true" className="telao-brilho absolute inset-0 rounded-[0.5em]" />}
               <span className="relative text-center font-display text-[1.2em] font-bold text-muted-foreground tabular-nums">{i + 4}</span>
               <AvatarPessoa foto={pessoa.foto} nome={pessoa.nome} className="relative size-[2.4em]" classNameIniciais="bg-secondary text-[0.85em] font-semibold text-foreground" />
@@ -327,7 +342,41 @@ function Ranking({ dados, medalhas }: { dados: Dashboard["ranking"]; medalhas?: 
             <li className="shrink-0 pt-[0.4em] text-center text-[0.9em] text-muted-foreground">e mais {num(restantes)} no placar</li>
           )}
         </ol>
-      ) : <p className="grid flex-1 place-items-center text-[1.2em] text-muted-foreground">O placar começa no primeiro brinde.</p>}
+      ) : <p className="grid shrink-0 place-items-center py-[2em] text-[1.2em] text-muted-foreground">O placar começa no primeiro brinde.</p>}
+      {(mostrarAoVivo || !pessoas.length) && aoVivo.length > 0 && <AoVivo itens={aoVivo} />}
+      </div>
+    </section>
+  );
+}
+
+function AoVivo({ itens }: { itens: ItemAoVivo[] }) {
+  return (
+    <section aria-labelledby="ao-vivo-telao" className="mt-[0.8em] flex min-h-0 flex-1 flex-col border-t border-border pt-[0.7em]">
+      <h3 id="ao-vivo-telao" className="flex items-center gap-[0.5em] font-display text-[1.15em] font-bold">
+        <span aria-hidden="true" className="relative flex size-[0.6em]">
+          <span className="absolute inset-0 animate-ping rounded-full bg-error/60 motion-reduce:animate-none" />
+          <span className="relative size-full rounded-full bg-error" />
+        </span>
+        Ao vivo na festa
+      </h3>
+      {/* o mais recente em cima; o que não cabe some em degradê no rodapé */}
+      <ol className="mt-[0.5em] flex min-h-0 flex-1 flex-col gap-[0.45em] overflow-hidden [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]">
+        {itens.map((item) => (
+          <li key={item.id}
+            className={cn("telao-entra flex shrink-0 items-center gap-[0.6em] rounded-[0.7em] px-[0.6em] py-[0.45em]", item.destaque ? "bg-cerveja/20" : "bg-secondary/60")}>
+            {item.nome ? (
+              <span className="relative shrink-0">
+                <AvatarPessoa foto={item.foto ?? null} nome={item.nome} className="size-[2.2em]" classNameIniciais="bg-secondary text-[0.8em] font-semibold text-foreground" />
+                <span aria-hidden="true" className="absolute -right-[0.3em] -bottom-[0.2em] text-[0.85em]">{item.icone}</span>
+              </span>
+            ) : (
+              <span aria-hidden="true" className="grid size-[2.2em] shrink-0 place-items-center rounded-full bg-cerveja/30 text-[1.1em]">{item.icone}</span>
+            )}
+            <p className={cn("min-w-0 flex-1 text-[1em] leading-snug line-clamp-2", item.destaque && "font-semibold")}>{item.texto}</p>
+            <time dateTime={item.criadoEm} className="shrink-0 text-[0.85em] text-muted-foreground tabular-nums">{hora(item.criadoEm)}</time>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
