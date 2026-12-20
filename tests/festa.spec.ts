@@ -1112,7 +1112,7 @@ test("edição do perfil preserva o histórico e atualiza equipe e avatar", asyn
   const existente = await page.request.post("/api/participantes", { data: { nome, area: "Vendas" } });
   expect(existente.ok()).toBeTruthy();
 
-  await page.getByRole("button", { name: "Editar perfil" }).press("Enter");
+  await page.getByRole("button", { name: "Editar perfil" }).click();
   const modal = page.getByRole("dialog", { name: "Editar perfil" });
   const equipe = modal.getByLabel("Equipe ou área");
   await expect(equipe).toHaveText(area);

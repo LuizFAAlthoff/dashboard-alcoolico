@@ -133,10 +133,9 @@ export default function PerfilPage() {
         body: JSON.stringify({ acao: "entrarPerfil" }),
       });
       await lerResposta<{ ok: boolean }>(resposta);
-      router.push("/admin");
+      window.location.assign("/admin");
     } catch (falha) {
       setErro(falha instanceof TypeError ? "Confira sua conexão e tente abrir a administração novamente." : (falha as Error).message);
-    } finally {
       setAbrindoAdmin(false);
     }
   }
