@@ -342,3 +342,80 @@ export function BarrisEstoque({
     </div>
   );
 }
+
+// ---- Ícones dos botões de registro (tipo e nível do copo)
+
+const AGUA = "#9ad4f0";
+
+/** Caneca de chopp com espuma. */
+export function IconeRegistroChopp({ className = "size-7" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M22 13h2.6a2.6 2.6 0 0 1 2.6 2.6v4.8a2.6 2.6 0 0 1-2.6 2.6H22" {...traco} />
+      <path d="M8 11h14v14.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 8 25.5V11Z" fill={COR.ouro} {...traco} />
+      <path d="M6.8 11.6c0-2 1.7-3.4 3.6-3 .9-1.7 2.9-2.5 4.7-1.9 1.3-1 3.3-1 4.6.2 1.7-.1 3.3 1.2 3.4 2.9.1 1.2-.8 2.2-2 2.2H8.6c-1 0-1.8-.2-1.8-.4Z" fill={COR.espuma} {...traco} />
+      <path d="M12 16v8M16 16v8" stroke={COR.espuma} strokeWidth={1.6} strokeLinecap="round" opacity={0.7} />
+    </Svg>
+  );
+}
+
+/** Copo de água com uma gota. */
+export function IconeRegistroAgua({ className = "size-7" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M8.6 14h12.8l-1.3 12.2a2 2 0 0 1-2 1.8h-6.2a2 2 0 0 1-2-1.8L8.6 14Z" fill={AGUA} />
+      <path d="M7.5 6h15l-2.4 20.2a2 2 0 0 1-2 1.8h-6.2a2 2 0 0 1-2-1.8L7.5 6Z" {...traco} />
+      <path d="M8.6 14c2.2-1 4.3 1 6.4 0s4.3-1 6.4 0" {...traco} strokeWidth={1.6} />
+      <path d="M25.5 3.5c1.6 2.2 2.4 3.6 2.4 4.6a2.4 2.4 0 0 1-4.8 0c0-1 .8-2.4 2.4-4.6Z" fill={AGUA} {...traco} strokeWidth={1.6} />
+    </Svg>
+  );
+}
+
+/** Taça de drink com canudo e rodela de limão. */
+export function IconeRegistroDrink({ className = "size-7" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M19 3.5 16.4 13" {...traco} />
+      <path d="M8.5 10.5h15L16 19.5 8.5 10.5Z" fill="#f2836b" />
+      <path d="M5.5 7h21L16 19.5 5.5 7Z" {...traco} />
+      <path d="M16 19.5V27M11 28h10" {...traco} />
+      <circle cx="24.5" cy="6.5" r="3.4" fill="#c5e063" {...traco} strokeWidth={1.6} />
+    </Svg>
+  );
+}
+
+/** Câmera de foto. */
+export function IconeRegistroFoto({ className = "size-7" }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M4 11.5A2.5 2.5 0 0 1 6.5 9h3.4l1.8-3h8.6l1.8 3h3.4a2.5 2.5 0 0 1 2.5 2.5v12A2.5 2.5 0 0 1 25.5 26h-19A2.5 2.5 0 0 1 4 23.5v-12Z" fill={COR.ouroClaro} {...traco} />
+      <circle cx="16" cy="17" r="5" fill={COR.espuma} {...traco} />
+      <circle cx="16" cy="17" r="2" fill={COR.ouro} />
+      <path d="M23.5 12.5h1" {...traco} />
+    </Svg>
+  );
+}
+
+/** Copo pilsner pela metade, cheio ou transbordando de espuma (nível do chopp). */
+export function IconeNivelCopo({ nivel, className = "size-7" }: { nivel: "meio" | "normal" | "super"; className?: string }) {
+  const id = useId();
+  const copo = "M9 7h14l-2 19a2.4 2.4 0 0 1-2.4 2.1h-5.2A2.4 2.4 0 0 1 11 26L9 7Z";
+  const topo = nivel === "meio" ? 17.5 : 11;
+  return (
+    <Svg className={className}>
+      <clipPath id={id}><path d={copo} /></clipPath>
+      <g clipPath={`url(#${id})`}>
+        <rect x="0" y={topo} width="32" height="32" fill={COR.ouro} />
+        <rect x="0" y={topo - 3.5} width="32" height="3.6" fill={COR.espuma} />
+      </g>
+      <path d={copo} {...traco} />
+      {nivel === "super" && (
+        <path
+          d="M6.6 8.4c-.6-2.4 1.2-4.4 3.5-4 .8-2 3.1-3 5.2-2.2 1.5-1.2 3.8-1.1 5.1.4 2.1-.2 3.9 1.5 3.7 3.6.8.8 1 2 .4 3h-2.1v4.3a1.4 1.4 0 0 1-2.8 0v-3.9c-.9.6-2 .6-2.9 0-1 .7-2.4.7-3.3-.1-1.1.7-2.6.5-3.4-.4H7.4c-.4-.2-.7-.4-.8-.7Z"
+          fill={COR.espuma} {...traco} strokeWidth={1.7}
+        />
+      )}
+      {nivel === "meio" && <path d="M10 12.5h12" stroke={COR.tinta} strokeWidth={1.3} strokeDasharray="1.6 1.8" opacity={0.45} />}
+    </Svg>
+  );
+}

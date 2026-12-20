@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BotaoChopp, type EstadoBotaoChopp } from "@/components/BotaoChopp";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { BarraInferior } from "@/components/BarraInferior";
-import { IconeTorneira } from "@/components/IconesChopp";
+import { IconeNivelCopo, IconeRegistroAgua, IconeRegistroChopp, IconeRegistroDrink, IconeRegistroFoto, IconeTorneira } from "@/components/IconesChopp";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ type Eu = {
 };
 
 type Registro = { copo: RegistroCopo; total: number; posicao: number | null };
+const ICONES_REGISTRO = { chopp: IconeRegistroChopp, agua: IconeRegistroAgua, drink: IconeRegistroDrink, foto: IconeRegistroFoto } as const;
 const TIPOS_REGISTRO = { chopp: "Chopp", agua: TIPOS_PUBLICACAO.agua, drink: TIPOS_PUBLICACAO.drink, foto: TIPOS_PUBLICACAO.foto };
 
 const LEGENDAS_RAPIDAS = [
@@ -416,7 +417,8 @@ export default function Copo() {
                         setErro("");
                         envioSemFoto.current = null;
                       }} className="peer sr-only" />
-                    <span className="flex h-full min-h-11 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-1 py-2 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:px-2 sm:text-sm">
+                    <span className="flex h-full min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-card px-1 py-2 text-center text-xs leading-tight font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 sm:px-2 sm:text-sm">
+                      {(() => { const Icone = ICONES_REGISTRO[tipo]; return <Icone className="size-8 sm:size-9 [@media(max-height:699px)]:hidden" />; })()}
                       {TIPOS_REGISTRO[tipo]}
                     </span>
                   </label>
@@ -465,6 +467,7 @@ export default function Copo() {
                       <label key={valor} className="min-w-0">
                         <input type="radio" name="nivel-copo" value={valor} checked={nivel === valor} onChange={() => setNivel(valor)} className="peer sr-only" />
                         <span className="flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-card px-1 py-1 text-center text-xs font-medium peer-checked:border-primary peer-checked:bg-cerveja/16 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50 lg:min-h-14 lg:py-2 lg:text-sm">
+                          <IconeNivelCopo nivel={valor} className="mb-0.5 size-9 lg:size-10 [@media(max-height:699px)]:hidden" />
                           {opcao.rotulo}
                           <span className="tabular-nums">≈ {num(estimarVolume(eu.copoMl, valor))} ml</span>
                         </span>
