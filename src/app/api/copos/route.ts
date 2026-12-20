@@ -1,10 +1,10 @@
 import { comAcessoEvento, festaEncerrada } from "@/lib/api";
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { COOLDOWN_SEGUNDOS, estimarVolume, NIVEIS_COPO, type NivelCopo } from "@/lib/config";
+import { COOLDOWN_SEGUNDOS } from "@/lib/config";
 import { db } from "@/lib/db";
 import { apagarFotos, salvarFoto } from "@/lib/fotos";
-import { agendarNotificacao } from "@/lib/notificacoes";
+import { avisarMudancaPodio } from "@/lib/notificacoes";
 import { calcularDashboard } from "@/lib/stats";
 import type { Copo } from "@/lib/types";
 
@@ -80,10 +80,8 @@ async function _POST(req: Request) {
   if (foto.type && !foto.type.startsWith("image/"))
     return Response.json({ erro: "O arquivo precisa ser uma imagem." }, { status: 400 });
 
-  const nivel = form?.get("nivel") ?? "normal";
-  if (typeof nivel !== "string" || !Object.hasOwn(NIVEIS_COPO, nivel))
-    return Response.json({ erro: "Selecione o nível do copo." }, { status: 400 });
-  const volumeMl = estimarVolume(copoMl, nivel as NivelCopo);
+  // Todo copo tem o volume do copo padrão (300 ml); o campo "nivel" de versões antigas é ignorado.
+  const volumeMl = Math.max(1, Math.round(copoMl));
   const legendaBruta = form?.get("legenda");
   let legenda: string | null = null;
   if (typeof legendaBruta === "string") {
@@ -106,14 +104,14 @@ async function _POST(req: Request) {
     if (!leitura) throw erro;
     if (leitura.registro?.foto !== chave) await descartarFoto(chave);
     if (leitura.registro) {
-      if (leitura.registro.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true, { id, participanteId: eu.id });
+      if (leitura.registro.foto === chave) avisarMudancaPodio();
       return confirmar(leitura.registro);
     }
     throw erro;
   }
   if (copo?.foto !== chave) await descartarFoto(chave);
   if (copo) {
-    if (copo.foto === chave) agendarNotificacao({ tipo: "selfie", id, autor: eu.id }, true, { id, participanteId: eu.id });
+    if (copo.foto === chave) avisarMudancaPodio();
     return confirmar(copo);
   }
   if ((await db.ajustes()).encerradaEm) return festaEncerrada();

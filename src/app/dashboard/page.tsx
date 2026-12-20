@@ -31,6 +31,7 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { lerResposta, num, useToken } from "@/lib/cliente";
 import { RESERVA_LITROS } from "@/lib/config";
+import { ROTULO_GENERO, type Genero } from "@/lib/genero";
 import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
 import { ApresentacaoTelao } from "./ApresentacaoTelao";
@@ -317,6 +318,7 @@ export default function Painel() {
                 <RankingAreas dados={dados.areas} />
               </CardContent>
             </Card>
+            <GenerosMobile dados={dados.generos} />
             <IndicadoresMobile kpis={dados.kpis} />
             <PerguntasTematicas dados={dados} headingId="perguntas-mobile" />
           </div>
@@ -480,15 +482,33 @@ const degrausPodio = [
   { coluna: "col-start-3", altura: "h-10" },
 ];
 
+type FiltroGenero = "todos" | Genero;
+
+const FILTROS_GENERO: { valor: FiltroGenero; rotulo: string }[] = [
+  { valor: "todos", rotulo: "Todos" },
+  { valor: "F", rotulo: ROTULO_GENERO.F },
+  { valor: "M", rotulo: ROTULO_GENERO.M },
+];
+
 function PodioMobile({ dados, meuId, medalhas }: { dados: Dashboard["ranking"]; meuId?: string; medalhas?: Record<string, MedalhaId[]> }) {
   const [expandido, setExpandido] = useState(false);
-  const pessoas = dados.filter((p) => p.copos > 0);
+  const [filtro, setFiltro] = useState<FiltroGenero>("todos");
+  const pessoas = dados.filter((p) => p.copos > 0 && (filtro === "todos" || p.genero === filtro));
   const minhaPosicao = pessoas.findIndex((p) => p.id === meuId) + 1;
+  const titulo = filtro === "todos" ? "Pódio da festa" : `Pódio ${ROTULO_GENERO[filtro].toLowerCase()}`;
 
   return (
     <Card role="region" aria-labelledby="podio-mobile" className="order-3 min-w-0 gap-2 border border-border ring-0 [--card-spacing:--spacing(3)] lg:hidden">
-      <CardHeader>
-        <h2 id="podio-mobile" className="text-base font-semibold tracking-tight">Pódio da festa</h2>
+      <CardHeader className="gap-2">
+        <h2 id="podio-mobile" className="text-base font-semibold tracking-tight">{titulo}</h2>
+        <div role="group" aria-label="Filtrar pódio por gênero" className="grid grid-cols-3 rounded-lg bg-secondary p-0.5">
+          {FILTROS_GENERO.map(({ valor, rotulo }) => (
+            <button key={valor} type="button" aria-pressed={filtro === valor} onClick={() => setFiltro(valor)}
+              className="min-h-9 rounded-md px-1 text-xs font-semibold text-muted-foreground transition-colors aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm focus-visible:outline-2 focus-visible:outline-ring">
+              {rotulo}
+            </button>
+          ))}
+        </div>
       </CardHeader>
       <CardContent className="space-y-2.5">
         {pessoas.length ? (
@@ -547,7 +567,43 @@ function PodioMobile({ dados, meuId, medalhas }: { dados: Dashboard["ranking"]; 
               </>
             )}
           </>
-        ) : <p className="text-sm text-muted-foreground">O pódio aparece após o primeiro registro.</p>}
+        ) : <p className="text-sm text-muted-foreground">
+          {filtro === "todos" ? "O pódio aparece após o primeiro registro." : `Ninguém do ${ROTULO_GENERO[filtro].toLowerCase()} registrou copo ainda.`}
+        </p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function GenerosMobile({ dados }: { dados: Dashboard["generos"] }) {
+  const maior = Math.max(...dados.map((g) => g.mediaPorPessoa));
+  const lider = dados.every((g) => g.mediaPorPessoa === maior) ? null : dados.find((g) => g.mediaPorPessoa === maior);
+  return (
+    <Card role="region" aria-labelledby="generos-mobile" className="min-w-0 border border-border ring-0">
+      <CardHeader>
+        <h2 id="generos-mobile" className="text-lg leading-6 font-semibold tracking-tight">Feminino × Masculino</h2>
+        <p className="text-sm text-muted-foreground">
+          {lider ? <>O <strong className="font-semibold text-foreground">{ROTULO_GENERO[lider.genero].toLowerCase()}</strong> lidera na média por pessoa.</> : "Empate na média por pessoa."}
+        </p>
+      </CardHeader>
+      <CardContent>
+        <ul className="grid grid-cols-2 gap-3">
+          {dados.map((g) => (
+            <li key={g.genero} className={cn("min-w-0 rounded-lg border border-border p-3", lider?.genero === g.genero && "border-cerveja bg-cerveja/[0.112]")}>
+              <p className="text-sm font-medium">{ROTULO_GENERO[g.genero]}</p>
+              <p className="mt-1 font-display text-3xl leading-none font-bold tabular-nums">{num(g.mediaPorPessoa, 1)}</p>
+              <p className="text-xs text-muted-foreground">copos por pessoa</p>
+              <div aria-hidden="true" className="mt-2 h-2.5 overflow-hidden rounded-full bg-secondary ring-1 ring-inset ring-foreground/[0.06]">
+                <div className="h-full rounded-full bg-cerveja" style={{ width: `${maior ? (g.mediaPorPessoa / maior) * 100 : 0}%` }} />
+              </div>
+              <dl className="mt-2 space-y-0.5 text-xs tabular-nums">
+                <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Copos</dt><dd className="font-semibold">{num(g.copos)}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Litros</dt><dd className="font-semibold">{num(g.litros, 1)} L</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Pessoas</dt><dd className="font-semibold">{num(g.pessoas)}</dd></div>
+              </dl>
+            </li>
+          ))}
+        </ul>
       </CardContent>
     </Card>
   );

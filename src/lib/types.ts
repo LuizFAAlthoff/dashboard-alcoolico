@@ -1,3 +1,5 @@
+import type { Genero } from "./genero";
+
 export type Participante = {
   id: string;
   nome: string;
@@ -43,6 +45,8 @@ export type Ajustes = {
   missao?: Missao | null;
   /** Equipes criadas pela organização no /admin (além das fixas). */
   equipesExtras?: string[];
+  /** Gênero confirmado pela organização, por ID do perfil (sem registro: palpite pelo nome). */
+  generos?: Record<string, Genero>;
 };
 
 export type Missao = { texto: string; inicio: string; fim: string };

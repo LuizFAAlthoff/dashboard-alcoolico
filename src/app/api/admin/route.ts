@@ -5,9 +5,10 @@ import { comErros, limparTexto } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
 import { equipeOficial, MAX_EQUIPES_EXTRAS, nomeEquipeNova } from "@/lib/equipes";
+import { ehGenero, generoDe } from "@/lib/genero";
 import { chaveArea } from "@/lib/stats";
 import { apagarFotos, fotoUrl } from "@/lib/fotos";
-import { agendarNotificacao, avisarMissao, avisarRetrospectiva } from "@/lib/notificacoes";
+import { avisarMissao, avisarMudancaPodio, avisarRetrospectiva } from "@/lib/notificacoes";
 
 export const maxDuration = 60;
 
@@ -17,7 +18,7 @@ async function listar() {
   return NextResponse.json({
     ajustes,
     participantes: participantes.length,
-    perfis: participantes.map(({ id, nome, area }) => ({ id, nome, area })),
+    perfis: participantes.map(({ id, nome, area }) => ({ id, nome, area, genero: generoDe({ id, nome }, ajustes.generos) })),
     convite: caminhoCompartilhamento(),
     painel: chaveEvento() ? caminhoConvite("/dashboard") : "/dashboard",
     copos: copos.slice().reverse().map((c) => ({
@@ -114,6 +115,15 @@ async function _POST(req: Request) {
       }
       return Response.json({ ajustes: await db.salvarAjustes({ equipesExtras: extras.filter((e) => e !== nome) }) });
     }
+    case "definirGenero": {
+      const { id, genero } = body;
+      if (typeof id !== "string" || !ehGenero(genero)) return Response.json({ erro: "Escolha feminino ou masculino." }, { status: 400 });
+      if (!(await db.tudo()).participantes.some((p) => p.id === id)) {
+        return Response.json({ erro: "Perfil não encontrado." }, { status: 404 });
+      }
+      const generos = (await db.ajustes()).generos ?? {};
+      return Response.json({ ajustes: await db.salvarAjustes({ generos: { ...generos, [id]: genero } }) });
+    }
     case "encerrarMissao":
       return Response.json({ ajustes: await db.salvarAjustes({ missao: null }) });
     case "liberarReserva":
@@ -145,11 +155,12 @@ async function _POST(req: Request) {
       }
       const copo = await db.corrigirCopo(id, { volumeMl, fotoOculta });
       if (!copo) return Response.json({ erro: "Registro de copo não encontrado." }, { status: 404 });
+      if (volumeMl !== undefined) avisarMudancaPodio();
       return Response.json({ volumeMl: copo.volumeMl ?? null, fotoOculta: Boolean(copo.fotoOculta) });
     }
     case "apagarCopo": {
       const copo = await db.apagarCopo(String(body.id ?? ""));
-      if (copo) agendarNotificacao(undefined, true);
+      if (copo) avisarMudancaPodio();
       if (copo?.foto) await apagarFotos([copo.foto]);
       return Response.json({ ok: !!copo });
     }
@@ -161,7 +172,7 @@ async function _POST(req: Request) {
     case "apagarParticipante": {
       const fotos = await db.apagarParticipante(String(body.id ?? ""));
       if (fotos === null) return Response.json({ erro: "Perfil não encontrado." }, { status: 404 });
-      agendarNotificacao(undefined, true);
+      avisarMudancaPodio();
       await apagarFotos(fotos);
       return Response.json({ ok: true });
     }

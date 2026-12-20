@@ -21,19 +21,8 @@ export const DEFAULTS = {
 export const RESERVA_LITROS = 30;
 export const MAX_COPO_PADRAO_ML = 2000;
 
-export const NIVEIS_COPO = {
-  meio: { rotulo: "Meio cheio", fator: 0.5 },
-  normal: { rotulo: "Normal", fator: 1 },
-  super: { rotulo: "Super cheio", fator: 1.25 },
-} as const;
-
-export type NivelCopo = keyof typeof NIVEIS_COPO;
-
-export function estimarVolume(copoMl: number, nivel: NivelCopo) {
-  return Math.max(1, Math.round(copoMl * NIVEIS_COPO[nivel].fator));
-}
-
-export const MAX_VOLUME_REGISTRO_ML = estimarVolume(MAX_COPO_PADRAO_ML, "super");
+/** Limite para correções manuais de volume feitas pelo admin. */
+export const MAX_VOLUME_REGISTRO_ML = Math.round(MAX_COPO_PADRAO_ML * 1.25);
 
 /** Intervalo mínimo entre dois copos da mesma pessoa (evita clique duplo). */
 export const COOLDOWN_SEGUNDOS = 45;

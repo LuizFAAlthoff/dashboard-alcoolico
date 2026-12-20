@@ -309,7 +309,7 @@ function useFotosTelao(ativa: boolean) {
   return { ...feed, carregando };
 }
 
-const ICONE_EVENTO: Record<EventoFeed["tipo"], string> = { primeiro: "🚀", lider: "👑", "virada-time": "🔥", estoque: "🛢️" };
+const ICONE_EVENTO: Record<EventoFeed["tipo"], string> = { primeiro: "🚀", podio: "🏆", "virada-time": "🔥", estoque: "🛢️" };
 const ICONE_RECADO: Record<string, string> = { agua: "💧", drink: "🍹", foto: "📸" };
 
 /** Junta viradas, marcos, copos e recados numa linha do tempo, do mais recente para o mais antigo. */
