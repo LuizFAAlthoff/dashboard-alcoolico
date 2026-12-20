@@ -26,7 +26,7 @@ const MISSOES_PRONTAS = [
   "Brinde coletivo: foto do seu grupo brindando!",
   "Foto com a organização da festa!",
 ];
-const DURACOES_MISSAO = [5, 10, 15, 30];
+const DURACOES_MISSAO = [5, 10, 15, 30, 45, 60];
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
 type MensagemAdmin = { id: string; nome: string; copoId: string | null; mensagemId?: string | null; texto: string; criadoEm: string; foto?: string | null; tipoPublicacao?: TipoPublicacao | null };
@@ -425,7 +425,7 @@ export default function Admin() {
                 <Field className="gap-2"><FieldLabel htmlFor="duracao-missao">Duração</FieldLabel>
                   <select id="duracao-missao" value={minutosMissao} onChange={(e) => setMinutosMissao(Number(e.target.value))}
                     className="h-12 rounded-lg border border-input bg-background px-3 text-base">
-                    {DURACOES_MISSAO.map((m) => <option key={m} value={m}>{m} min</option>)}
+                    {DURACOES_MISSAO.map((m) => <option key={m} value={m}>{m === 60 ? "1 h" : `${m} min`}</option>)}
                   </select></Field>
               </div>
               <Button size="touch" type="submit" disabled={ocupado || textoMissao.trim().length < 3}>
