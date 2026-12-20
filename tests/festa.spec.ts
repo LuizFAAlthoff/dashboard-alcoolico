@@ -173,6 +173,27 @@ test("cadastro oferece galeria enquanto a câmera aguarda permissão e permite r
   await expect.poll(() => trocar.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Remover foto" }).click();
   await expect(page.getByRole("button", { name: /Adicionar foto de perfil/ })).toBeVisible();
+
+  // Com a foto escolhida, o avatar do topo já sai com ela depois do cadastro, sem recarregar,
+  // mesmo quando o envio da foto demora (rede da festa).
+  await page.route("**/api/eu", async (rota) => {
+    if (rota.request().method() === "PATCH") await new Promise((r) => setTimeout(r, 1500));
+    await rota.continue();
+  });
+  await page.getByRole("button", { name: /Adicionar foto de perfil/ }).click();
+  const outraEscolha = page.waitForEvent("filechooser");
+  await modal.getByRole("button", { name: "Escolher da galeria" }).click();
+  await (await outraEscolha).setFiles(selfie);
+  await modal.getByRole("button", { name: "Usar foto" }).click();
+  await page.getByRole("textbox", { name: "Seu nome", exact: true }).fill("Foto No Topo");
+  await page.getByRole("combobox", { name: "Área ou time" }).click();
+  await page.getByRole("option", { name: "Tecnologia" }).click();
+  await page.getByRole("checkbox", { name: aceiteCadastro }).check();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).not.toHaveURL(/\/$|convite/);
+  await page.getByRole("link", { name: "Feed" }).click();
+  const avatarTopo = page.getByRole("link", { name: "Meu perfil" }).locator("img");
+  await expect.poll(() => avatarTopo.evaluate((img: HTMLImageElement) => (img.hidden ? 0 : img.naturalWidth)).catch(() => 0), { timeout: 15_000 }).toBeGreaterThan(0);
 });
 
 test("relógio fica legível em telas estreitas antes da festa", async ({ page }) => {
