@@ -1,9 +1,9 @@
 "use client";
 
-import { Camera, CircleAlert, Maximize2, Minimize2 } from "lucide-react";
+import { Camera, CircleAlert, Maximize2 } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { AcessoNoCelular } from "@/components/AcessoNoCelular";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
@@ -25,12 +25,12 @@ import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { lerResposta, num, useToken } from "@/lib/cliente";
 import { HORARIO_FESTA, RESERVA_LITROS } from "@/lib/config";
 import type { Dashboard } from "@/lib/stats";
+import { ApresentacaoTelao } from "./ApresentacaoTelao";
 import { PerguntasTematicas } from "./PerguntasTematicas";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +43,19 @@ function EspacoGrafico() {
 const ATUALIZAR_MS = 5000;
 const LIMITE_RANKING_MOBILE = 5;
 const LIMITE_RANKING_DESKTOP = 7;
+
+function observarAlturaTela(aoRedimensionar: () => void) {
+  window.addEventListener("resize", aoRedimensionar);
+  return () => window.removeEventListener("resize", aoRedimensionar);
+}
+
+function limiteRankingTelao() {
+  if (window.innerHeight >= 1360) return 12;
+  if (window.innerHeight >= 1050) return 10;
+  return LIMITE_RANKING_DESKTOP;
+}
+
+const limiteRankingInicial = () => LIMITE_RANKING_DESKTOP;
 const diaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, day: "2-digit", month: "2-digit" });
 const horaBrasilia = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" });
 const inicioFesta = Date.parse(HORARIO_FESTA.inicio);
@@ -80,8 +93,7 @@ export default function Painel() {
   const fullscreenAtivo = useRef(false);
   const token = useToken();
   const meuId = perfil?.token === token ? perfil?.id : undefined;
-  const indiceNoRanking = dados?.ranking.findIndex((pessoa) => pessoa.id === meuId) ?? -1;
-  const eu = dados?.ranking[indiceNoRanking];
+  const limiteTelao = useSyncExternalStore(observarAlturaTela, limiteRankingTelao, limiteRankingInicial);
 
   useEffect(() => {
     if (token === undefined) return;
@@ -209,91 +221,8 @@ export default function Painel() {
     : 0;
   const estoqueCritico = Boolean(dados && (dados.kpis.estoqueRestanteL <= 0 || percentualEstoque <= 15));
 
-  return (
-    <main
-      className={cn(
-        "mx-auto w-full max-w-[1680px] space-y-3.5 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:space-y-4 lg:pt-5 lg:pb-6 xl:px-7",
-        modoTelao && "max-w-[1920px] lg:space-y-3 lg:py-3",
-      )}
-    >
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <LogoChoppBi className="size-8 shrink-0 sm:size-10" />
-          <h1 className="text-lg/6 font-bold tracking-tight text-foreground sm:text-2xl/7">CHOPP BI</h1>
-          {offline && <span role="status" className="text-xs font-medium text-error sm:text-sm">Sem conexão</span>}
-        </div>
-
-        <div className="hidden flex-wrap items-center justify-end gap-3 lg:flex">
-          {!modoTelao && <NavegacaoEvento atual="painel" />}
-          {modoTelao && dados && (
-            <div className="flex items-center gap-2">
-              <span className="max-w-28 text-right text-sm font-medium">Escaneie para entrar</span>
-              <Dialog>
-                <DialogTrigger aria-label="Ampliar QR Code do convite" className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/api/evento/qr" width={80} height={80} alt="QR Code do convite da festa" className="size-16 rounded-md bg-white min-[1440px]:size-[72px]" />
-                </DialogTrigger>
-                <DialogContent closeLabel="Fechar QR Code" className="sm:max-w-md">
-                  <DialogTitle>Escaneie para entrar na festa</DialogTitle>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/api/evento/qr" width={384} height={384} alt="QR Code ampliado do convite" className="aspect-square w-full rounded-lg bg-white" />
-                </DialogContent>
-              </Dialog>
-            </div>
-          )}
-          {token && !modoTelao && !dados?.ajustes.encerradaEm && (
-            <div className="hidden lg:block">
-              <LinkBotaoChopp
-                href="/copo"
-                rotulo="Registrar copo"
-                compacto
-                icone={<Camera className="size-4" />}
-                className="w-auto"
-              />
-            </div>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="touch"
-            onClick={alternarTelao}
-            className="hidden rounded-full lg:inline-flex"
-          >
-            {modoTelao ? (
-              <>
-                <Minimize2 className="size-4" aria-hidden="true" /> Sair do telão
-              </>
-            ) : (
-              <>
-                <Maximize2 className="size-4" aria-hidden="true" /> Modo telão
-              </>
-            )}
-          </Button>
-        </div>
-        {!modoTelao && <LinkPerfil />}
-      </header>
-
-      {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
-      {token && dados && !dados.ajustes.encerradaEm && !modoTelao && <AcessoNoCelular token={token} />}
-
-      {/* Faixa "Sua posição" no desktop */}
-      {eu && !modoTelao && (
-        <Link
-          href="/perfil"
-          className="hidden min-h-11 items-center justify-between gap-3 rounded-xl border border-cerveja/54 bg-cerveja/[0.128] px-3.5 py-2 text-sm transition-colors hover:border-cerveja/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:flex"
-        >
-          <span className="min-w-0 truncate">
-            <strong className="font-semibold text-foreground">Você ({eu.nome}):</strong>{" "}
-            <span className="text-muted-foreground tabular-nums">
-              {num(eu.copos)} {eu.copos === 1 ? "copo" : "copos"} ·{" "}
-              {eu.copos > 0 ? `${num(indiceNoRanking + 1)}º no ranking` : "Ainda sem copos"}
-            </span>
-          </span>
-          <span className="shrink-0 text-xs font-semibold text-primary">Meu perfil →</span>
-        </Link>
-      )}
-
-      {semConvite ? (
+  const painel = (
+      semConvite ? (
         <Alert>
           <CircleAlert aria-hidden="true" />
           <AlertTitle>Acesse pelo convite</AlertTitle>
@@ -383,7 +312,7 @@ export default function Painel() {
               <CardContent className="min-w-0 flex-1">
                 <RankingPessoas
                   dados={dados.ranking}
-                  limite={LIMITE_RANKING_DESKTOP}
+                  limite={modoTelao ? limiteTelao : LIMITE_RANKING_DESKTOP}
                   meuId={meuId}
                   compacto={modoTelao}
                 />
@@ -431,9 +360,63 @@ export default function Painel() {
           </div>
           <Skeleton className="h-72 motion-reduce:animate-none" />
         </div>
-      )}
+      )
+  );
 
-      {!modoTelao && <BarraInferior atual="painel" />}
+  if (modoTelao) {
+    return (
+      <main className="min-h-dvh w-full space-y-3 px-4 py-3 xl:px-6">
+        <ApresentacaoTelao pronto={Boolean(dados && !dados.ajustes.encerradaEm)} offline={offline} sair={sairTelao}>
+          {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
+          {painel}
+        </ApresentacaoTelao>
+      </main>
+    );
+  }
+
+  return (
+    <main
+      className="mx-auto w-full max-w-[1680px] space-y-3.5 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:space-y-4 lg:pt-5 lg:pb-6 xl:px-7"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <LogoChoppBi className="size-8 shrink-0 sm:size-10" />
+          <h1 className="text-lg/6 font-bold tracking-tight text-foreground sm:text-2xl/7">CHOPP BI</h1>
+          {offline && <span role="status" className="text-xs font-medium text-error sm:text-sm">Sem conexão</span>}
+        </div>
+
+        <div className="hidden flex-wrap items-center justify-end gap-3 lg:flex">
+          <NavegacaoEvento atual="painel" />
+          {token && !dados?.ajustes.encerradaEm && (
+            <div className="hidden lg:block">
+              <LinkBotaoChopp
+                href="/copo"
+                rotulo="Registrar copo"
+                compacto
+                icone={<Camera className="size-4" />}
+                className="w-auto"
+              />
+            </div>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="touch"
+            onClick={alternarTelao}
+            className="hidden rounded-full lg:inline-flex"
+          >
+            <Maximize2 className="size-4" aria-hidden="true" /> Modo telão
+          </Button>
+        </div>
+        <LinkPerfil />
+      </header>
+
+      {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
+      {token && dados && !dados.ajustes.encerradaEm && <AcessoNoCelular token={token} />}
+
+      {painel}
+
+      <BarraInferior atual="painel" />
     </main>
   );
 }
@@ -652,7 +635,7 @@ function CardEstoque({
   reserva?: boolean;
 }) {
   return (
-    <Card role="region" aria-labelledby="estoque" className={cn(classeCardMetrica, "lg:col-span-2")}>
+    <Card role="region" aria-labelledby="estoque" className={cn(classeCardMetrica, "border-cerveja/55 bg-areia/65 lg:col-span-2")}>
       <CardContent>
         <ConteudoEstoque id="estoque" kpis={kpis} agora={agora} critico={critico} reserva={reserva}
           lateral={<span aria-hidden="true" className={classeIconeMetrica}>{critico ? <IconeUltimaRodada /> : <IconeEstoque />}</span>} />
@@ -690,7 +673,7 @@ function Grafico({ dados, prioritario }: { dados: Dashboard; prioritario: boolea
       className={cn(
         "min-w-0 gap-2 border border-border ring-0",
         prioritario
-          ? "[--altura-grafico:clamp(140px,calc(100dvh_-_617px),320px)] [--card-spacing:--spacing(3)]"
+          ? "[--altura-grafico:clamp(140px,calc(100dvh_-_617px),820px)] [--card-spacing:--spacing(3)]"
           : "[--altura-grafico:220px] [--card-spacing:--spacing(3.5)] sm:[--card-spacing:--spacing(4)] xl:[--altura-grafico:245px] 2xl:[--altura-grafico:280px]",
       )}
     >
@@ -738,7 +721,7 @@ function RankingPessoas({
           const souEu = Boolean(meuId && meuId === pessoa.id);
           const identidade = (
             <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-              <Retrato src={pessoa.foto} nome={pessoa.nome} />
+              <Retrato src={pessoa.foto} nome={pessoa.nome} className={compacto ? "size-[clamp(2rem,3.6dvh,3rem)]" : undefined} />
               <div className="min-w-0">
                 <p className="wrap-anywhere text-sm font-medium leading-tight">
                   {pessoa.nome}
@@ -758,7 +741,7 @@ function RankingPessoas({
               key={pessoa.id}
               className={cn(
                 "grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 sm:gap-2.5",
-                compacto ? "min-h-10 py-1" : "min-h-12 py-1.5",
+                compacto ? "min-h-[clamp(2.5rem,5.6dvh,4.5rem)] py-1" : "min-h-12 py-1.5",
                 souEu && "border border-cerveja/63 bg-cerveja/[0.112]",
                 !souEu && "border border-transparent border-b-border/60 rounded-none",
               )}
