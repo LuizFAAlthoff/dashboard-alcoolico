@@ -219,12 +219,12 @@ function RankingDrinks({ drinks, pessoas }: { drinks: NonNullable<Dashboard["soc
 function Times({ dados }: { dados: Dashboard["areas"] }) {
   const areas = dados.filter((a) => a.copos > 0).slice(0, LIMITE_TIMES);
   const registrar = useReordenacao(areas.map((a) => a.area).join("|"));
-  const maximo = areas[0]?.copos || 1;
+  const maximo = areas[0]?.mediaPorPessoa || 1;
   const outros = dados.filter((a) => a.copos > 0).length - areas.length;
   return (
     <section role="region" aria-labelledby="consumo-por-time" style={atraso(6)} className={cn(cartao, "telao-entra flex min-h-0 flex-col p-[0.9em]")}>
       <div className="flex items-baseline justify-between gap-[0.6em]">
-        <h2 id="consumo-por-time" className={tituloCartao}>Corrida dos times</h2>
+        <h2 id="consumo-por-time" className={tituloCartao}>Corrida dos times <span className="text-[0.7em] font-medium text-muted-foreground">· média por pessoa</span></h2>
         {outros > 0 && <p className="text-[0.95em] text-muted-foreground">+{num(outros)} {outros === 1 ? "time" : "times"}</p>}
       </div>
       {areas.length ? (
@@ -236,12 +236,12 @@ function Times({ dados }: { dados: Dashboard["areas"] }) {
                   <span className="mr-[0.35em] font-display text-muted-foreground tabular-nums">{i + 1}</span>{area.area}
                 </p>
                 <p className="shrink-0 text-[1.1em] font-bold tabular-nums">
-                  {num(area.copos)} <span className="text-[0.85em] font-normal text-muted-foreground">{area.copos === 1 ? "copo" : "copos"}</span>
+                  {num(area.mediaPorPessoa, 1)} <span className="text-[0.85em] font-normal text-muted-foreground">por pessoa</span>
                 </p>
               </div>
               <div aria-hidden="true" className="h-[0.8em] overflow-hidden rounded-full bg-secondary ring-1 ring-foreground/[0.06] ring-inset">
                 <div className={cn("telao-cerveja h-full rounded-full transition-[width] duration-[1400ms] ease-out", i === 0 && "shadow-[0_0_0.8em_rgba(242,165,22,0.7)]")}
-                  style={{ width: `${Math.max(4, (area.copos / maximo) * 100)}%` }} />
+                  style={{ width: `${Math.max(4, (area.mediaPorPessoa / maximo) * 100)}%` }} />
               </div>
             </li>
           ))}
