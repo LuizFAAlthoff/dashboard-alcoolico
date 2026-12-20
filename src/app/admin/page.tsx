@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, Link2, Pencil, Plus, RefreshCw, Trash2, Users, X, Zap } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, ImageIcon, KeyRound, Link2, Pencil, Plus, RefreshCw, Trash2, Users, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -18,7 +18,7 @@ import { MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML, RESERVA_LITROS } from "@/li
 import { deCampoLocal, paraCampoLocal } from "@/lib/contagem";
 import { EQUIPES, listaEquipes } from "@/lib/equipes";
 import { ROTULO_GENERO, type Genero } from "@/lib/genero";
-import { chaveArea } from "@/lib/stats";
+import { chaveArea, chaveNome } from "@/lib/stats";
 import { TIPOS_PUBLICACAO, type Ajustes, type TipoPublicacao } from "@/lib/types";
 import type { EnvioRetrospectiva } from "@/lib/notificacoes";
 import { cn } from "@/lib/utils";
@@ -105,6 +105,9 @@ export default function Admin() {
   const [mensagensCompletas, setMensagensCompletas] = useState(false);
   const [conviteVisivel, setConviteVisivel] = useState("");
   const [exclusao, setExclusao] = useState<Exclusao | null>(null);
+  const [recuperacao, setRecuperacao] = useState<{ perfil: PerfilAdmin; codigo: string; expiraEm: string } | null>(null);
+  const [codigoCopiado, setCodigoCopiado] = useState(false);
+  const [unificacao, setUnificacao] = useState<{ destino: PerfilAdmin; origens: PerfilAdmin[]; origem: string } | null>(null);
   const [emEdicao, setEmEdicao] = useState<CopoAdmin | null>(null);
   const [fotoOculta, setFotoOculta] = useState(false);
   const [confirmacao, setConfirmacao] = useState("");
@@ -280,6 +283,46 @@ export default function Admin() {
     setMensagem(null);
     setFotoOculta(Boolean(copo.fotoOculta));
     setEmEdicao(copo);
+  }
+
+  function abrirUnificacao(destino: PerfilAdmin, botao: HTMLButtonElement) {
+    if (!estado) return;
+    gatilho.current = botao;
+    const origens = estado.perfis.filter((p) => p.id !== destino.id && chaveNome(p.nome) === chaveNome(destino.nome));
+    if (origens.length) setUnificacao({ destino, origens, origem: origens.length === 1 ? origens[0].id : "" });
+  }
+
+  function confirmarUnificacao() {
+    if (!unificacao?.origem) return;
+    void executar(async () => {
+      mostrarEstado(await chamar<Estado>({
+        acao: "unificarParticipantes", origem: unificacao.origem, destino: unificacao.destino.id,
+      }));
+      setUnificacao(null);
+      setMensagem({ texto: `Cadastros unificados. O time de ${unificacao.destino.nome} é ${unificacao.destino.area}.` });
+      tituloPerfis.current?.focus();
+    });
+  }
+
+  function gerarRecuperacao(perfil: PerfilAdmin, botao: HTMLButtonElement) {
+    gatilho.current = botao;
+    setCodigoCopiado(false);
+    void executar(async () => {
+      const { codigo, expiraEm } = await chamar<{ codigo: string; expiraEm: string }>({ acao: "gerarCodigoRecuperacao", id: perfil.id });
+      setRecuperacao({ perfil, codigo, expiraEm });
+    });
+  }
+
+  async function copiarCodigoRecuperacao() {
+    if (!recuperacao) return;
+    try {
+      await navigator.clipboard.writeText(recuperacao.codigo);
+      setCodigoCopiado(true);
+    } catch {
+      const campo = document.getElementById("codigo-gerado") as HTMLInputElement | null;
+      campo?.focus();
+      campo?.select();
+    }
   }
 
   function corrigirCopo(evento: React.FormEvent<HTMLFormElement>) {
@@ -570,6 +613,18 @@ export default function Admin() {
                         </button>
                       ))}
                     </div>
+                    {estado.perfis.some((p) => p.id !== perfil.id && chaveNome(p.nome) === chaveNome(perfil.nome)) && (
+                      <Button size="touch" type="button" variant="ghost" aria-label={`Unificar perfis mantendo ${perfil.nome} (${perfil.area})`}
+                        disabled={ocupado} className="size-11 shrink-0 px-0"
+                        onClick={(e) => abrirUnificacao(perfil, e.currentTarget)}>
+                        <Users className="size-5" aria-hidden="true" />
+                      </Button>
+                    )}
+                    <Button size="touch" type="button" variant="ghost" aria-label={`Gerar código de recuperação para ${perfil.nome} (${perfil.area})`}
+                      disabled={ocupado} className="size-11 shrink-0 px-0"
+                      onClick={(e) => gerarRecuperacao(perfil, e.currentTarget)}>
+                      <KeyRound className="size-5" aria-hidden="true" />
+                    </Button>
                     <Button size="touch" type="button" variant="ghost" aria-label={`Excluir perfil de ${perfil.nome} (${perfil.area})`}
                       disabled={ocupado} className="size-11 shrink-0 px-0 text-error hover:text-error"
                       onClick={(e) => abrirExclusao({ tipo: "perfil", perfil }, e.currentTarget)}>
@@ -619,6 +674,49 @@ export default function Admin() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={unificacao !== null} onOpenChange={(aberto) => { if (!aberto && !ocupado) setUnificacao(null); }}>
+        <DialogContent finalFocus={gatilho} showCloseButton={!ocupado}>
+          {unificacao && (
+            <>
+              <DialogTitle>Unificar cadastros</DialogTitle>
+              <DialogDescription>
+                As publicações e interações vão para {unificacao.destino.nome} ({unificacao.destino.area}). Use esta ação para cadastros da mesma pessoa.
+              </DialogDescription>
+              <label className="grid gap-1.5 text-sm font-medium">
+                Cadastro de origem
+                <select value={unificacao.origem} disabled={ocupado} className="min-h-11 rounded-md border border-input bg-background px-3"
+                  onChange={(e) => setUnificacao({ ...unificacao, origem: e.target.value })}>
+                  <option value="" disabled>Selecione o cadastro</option>
+                  {unificacao.origens.map((origem) => <option key={origem.id} value={origem.id}>{origem.nome} ({origem.area})</option>)}
+                </select>
+              </label>
+              {mensagem?.erro && aviso}
+              <Button type="button" size="touch" disabled={ocupado || !unificacao.origem} onClick={confirmarUnificacao}>
+                {ocupado ? "Unificando…" : `Unificar e manter ${unificacao.destino.area}`}
+              </Button>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={recuperacao !== null} onOpenChange={(aberto) => { if (!aberto) setRecuperacao(null); }}>
+        <DialogContent finalFocus={gatilho}>
+          {recuperacao && (
+            <>
+              <DialogTitle>Código de recuperação</DialogTitle>
+              <DialogDescription>{recuperacao.perfil.nome} · {recuperacao.perfil.area}</DialogDescription>
+              <p className="text-sm text-muted-foreground">
+                Informe o código em particular à pessoa titular do perfil. Ele vale até {hora(recuperacao.expiraEm)} e pode ser usado uma vez.
+              </p>
+              <Input id="codigo-gerado" aria-label="Código gerado" value={recuperacao.codigo} readOnly className="font-mono text-base" />
+              <Button type="button" size="touch" onClick={() => void copiarCodigoRecuperacao()}>
+                {codigoCopiado ? "Código copiado" : "Copiar código"}
+              </Button>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={emEdicao !== null} onOpenChange={(aberto) => { if (!aberto && !ocupado) setEmEdicao(null); }}>
         <DialogContent finalFocus={gatilho} showCloseButton={!ocupado}>

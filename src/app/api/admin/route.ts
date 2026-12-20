@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
-import { adminPorPerfilConfigurado, gravarSessaoAdmin, senhaAdminValida, temAcessoAdmin, tokenDoPerfil, tokenEhDeAdmin } from "@/lib/acesso-admin";
+import { adminPorPerfilConfigurado, gravarSessaoAdmin, perfilEhAdmin, senhaAdminValida, temAcessoAdmin, tokenDoPerfil, tokenEhDeAdmin } from "@/lib/acesso-admin";
 import { caminhoCompartilhamento, caminhoConvite, chaveEvento } from "@/lib/acesso-evento";
 import { comErros, limparTexto } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
 import { equipeOficial, MAX_EQUIPES_EXTRAS, nomeEquipeNova } from "@/lib/equipes";
 import { ehGenero, generoDe } from "@/lib/genero";
-import { chaveArea } from "@/lib/stats";
+import { chaveArea, chaveNome } from "@/lib/stats";
 import { apagarFotos, fotoUrl } from "@/lib/fotos";
 import { avisarMissao, avisarMudancaPodio, avisarRetrospectiva } from "@/lib/notificacoes";
+import { DURACAO_RECUPERACAO_MINUTOS, gerarCodigoRecuperacao, hashRecuperacao } from "@/lib/recuperacao";
 
 export const maxDuration = 60;
 
@@ -64,6 +65,40 @@ async function _POST(req: Request) {
     case "verificar":
     case "listar":
       return listar();
+    case "unificarParticipantes": {
+      const origem = limparTexto(body.origem, 128);
+      const destino = limparTexto(body.destino, 128);
+      if (!origem || !destino || origem === destino) {
+        return Response.json({ erro: "Selecione dois cadastros diferentes." }, { status: 400 });
+      }
+      if (perfilEhAdmin(origem) || perfilEhAdmin(destino)) {
+        return Response.json({ erro: "Cadastros com acesso à administração não podem ser unificados por aqui." }, { status: 403 });
+      }
+      const { participantes } = await db.tudo();
+      const anterior = participantes.find((p) => p.id === origem);
+      const mantido = participantes.find((p) => p.id === destino);
+      if (!anterior || !mantido) {
+        return Response.json({ erro: "Um dos cadastros já não está disponível." }, { status: 404 });
+      }
+      if (chaveNome(anterior.nome) !== chaveNome(mantido.nome)) {
+        return Response.json({ erro: "Selecione cadastros com o mesmo nome." }, { status: 400 });
+      }
+      if (!await db.unificarParticipantes(origem, destino)) {
+        return Response.json({ erro: "Os cadastros mudaram. Atualize a lista e confira os dois perfis." }, { status: 409 });
+      }
+      avisarMudancaPodio();
+      return listar();
+    }
+    case "gerarCodigoRecuperacao": {
+      const id = limparTexto(body.id, 128);
+      if (!id) return Response.json({ erro: "Selecione o perfil a recuperar." }, { status: 400 });
+      const codigo = gerarCodigoRecuperacao();
+      const expiraEm = new Date(Date.now() + DURACAO_RECUPERACAO_MINUTOS * 60_000).toISOString();
+      if (!await db.salvarRecuperacao(id, hashRecuperacao(codigo), expiraEm)) {
+        return Response.json({ erro: "Perfil não encontrado." }, { status: 404 });
+      }
+      return Response.json({ codigo, expiraEm }, { headers: { "Cache-Control": "no-store" } });
+    }
     case "ajustes": {
       const copoMl = Number(body.copoMl);
       const estoqueLitros = Number(body.estoqueLitros);

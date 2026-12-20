@@ -28,11 +28,14 @@ export type EstadoFoto = "visivel" | "oculta" | "ausente";
 type EdicaoPerfil = Pick<Participante, "nome" | "area" | "fotoPerfil" | "fotoPerfilCopoId">;
 type CorrecaoCopo = { volumeMl?: number; fotoOculta?: boolean };
 type ResultadoEdicao = "conflito" | "ausente" | "selfieIndisponivel" | { participante: Participante; fotoAnterior: string | null };
+type IdentidadeParticipante = Pick<Participante, "id" | "nome" | "area">;
 
 interface Banco {
   criarParticipante(nome: string, area: string, token?: string): Promise<ParticipanteComToken | null>;
   participantePorToken(token: string): Promise<Participante | null>;
   participantePorNomeArea(nome: string, area: string): Promise<ParticipanteComToken | null>;
+  salvarRecuperacao(id: string, hash: string, expiraEm: string): Promise<boolean>;
+  recuperarCadastro(perfil: IdentidadeParticipante, hash: string, novoToken: string): Promise<Participante | null>;
   atualizarPerfil(id: string, perfil: EdicaoPerfil): Promise<ResultadoEdicao>;
   listarInscricoesPush(): Promise<InscricaoPush[]>;
   salvarInscricaoPush(inscricao: InscricaoPush): Promise<void>;
@@ -70,6 +73,7 @@ interface Banco {
   apagarMensagem(id: string): Promise<MensagemFeed | null>;
   /** O próprio participante remove a selfie de um copo; o copo continua contando. Devolve a chave apagada. */
   removerFotoCopo(id: string, participanteId: string): Promise<string | null>;
+  unificarParticipantes(origem: string, destino: string): Promise<boolean>;
   apagarParticipante(id: string): Promise<string[] | null>;
   limparDados(manterPerfis: boolean): Promise<string[]>; // devolve as chaves das fotos apagadas
   encerrarFesta(): Promise<{ encerradaEm: string; novo: boolean }>;
@@ -126,6 +130,7 @@ function bancoPostgres(url: string): Banco {
       )`;
       await sql`ALTER TABLE participantes ADD COLUMN IF NOT EXISTS identidade TEXT`;
       await sql`ALTER TABLE participantes ADD COLUMN IF NOT EXISTS foto_perfil TEXT`;
+      await sql`ALTER TABLE participantes ADD COLUMN IF NOT EXISTS recuperacao_hash TEXT, ADD COLUMN IF NOT EXISTS recuperacao_expira_em TIMESTAMPTZ`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS participantes_identidade ON participantes(identidade)`;
       await sql`CREATE TABLE IF NOT EXISTS copos (
         id TEXT PRIMARY KEY,
@@ -267,6 +272,23 @@ function bancoPostgres(url: string): Banco {
       const rows = (await sql`SELECT id, token, nome, area, criado_em FROM participantes ORDER BY criado_em`) as (LinhaP & { token: string })[];
       const match = rows.find((r) => chaveNome(r.nome) === alvoNome && chaveArea(r.area) === alvoArea);
       return match ? { ...toP(match), token: match.token } : null;
+    },
+    async salvarRecuperacao(id, hash, expiraEm) {
+      await migrar();
+      const rows = await sql`UPDATE participantes SET recuperacao_hash = ${hash}, recuperacao_expira_em = ${expiraEm}
+        WHERE id = ${id} RETURNING id`;
+      return rows.length > 0;
+    },
+    async recuperarCadastro({ id, nome, area }, hash, novoToken) {
+      await migrar();
+      const [row] = await sql`UPDATE participantes SET token = ${novoToken},
+          recuperacao_hash = CASE WHEN token = ${novoToken} THEN recuperacao_hash END,
+          recuperacao_expira_em = CASE WHEN token = ${novoToken} THEN recuperacao_expira_em END
+        WHERE id = ${id} AND nome = ${nome} AND area = ${area} AND (
+          token = ${novoToken} OR (recuperacao_hash = ${hash} AND recuperacao_expira_em > clock_timestamp())
+        )
+        RETURNING id, nome, area, criado_em, foto_perfil, foto_perfil_copo_id`;
+      return row ? toP(row as LinhaP) : null;
     },
     async atualizarPerfil(id, { nome, area, fotoPerfil, fotoPerfilCopoId }) {
       await migrar();
@@ -566,6 +588,31 @@ function bancoPostgres(url: string): Banco {
       ]);
       return (removidas as { foto: string }[])[0]?.foto ?? null;
     },
+    async unificarParticipantes(origem, destino) {
+      await migrar();
+      const resultado = await sql.transaction([
+        sql`SELECT pg_advisory_xact_lock(${TRAVA_FESTA}::bigint)`,
+        sql`SELECT id FROM participantes WHERE id IN (${origem}, ${destino}) ORDER BY id FOR UPDATE`,
+        sql`UPDATE copos SET participante_id = ${destino} WHERE participante_id = ${origem}
+          AND EXISTS (SELECT 1 FROM participantes WHERE id = ${destino})`,
+        sql`UPDATE mensagens_feed SET participante_id = ${destino} WHERE participante_id = ${origem}
+          AND EXISTS (SELECT 1 FROM participantes WHERE id = ${destino})`,
+        sql`DELETE FROM reacoes r USING reacoes d
+          WHERE r.participante_id = ${origem} AND d.participante_id = ${destino}
+            AND (r.alvo_tipo, r.alvo_id, r.emoji) = (d.alvo_tipo, d.alvo_id, d.emoji)`,
+        sql`UPDATE reacoes SET participante_id = ${destino} WHERE participante_id = ${origem}
+          AND EXISTS (SELECT 1 FROM participantes WHERE id = ${destino})`,
+        sql`UPDATE inscricoes_push SET participante_id = ${destino} WHERE participante_id = ${origem}
+          AND EXISTS (SELECT 1 FROM participantes WHERE id = ${destino})`,
+        sql`UPDATE participantes d
+          SET foto_perfil = CASE WHEN d.foto_perfil_copo_id IS NULL THEN COALESCE(d.foto_perfil, o.foto_perfil) ELSE d.foto_perfil END,
+              foto_perfil_copo_id = CASE WHEN d.foto_perfil IS NULL AND d.foto_perfil_copo_id IS NULL THEN o.foto_perfil_copo_id ELSE d.foto_perfil_copo_id END
+          FROM participantes o WHERE d.id = ${destino} AND o.id = ${origem}`,
+        sql`DELETE FROM participantes WHERE id = ${origem}
+          AND EXISTS (SELECT 1 FROM participantes WHERE id = ${destino}) RETURNING id`,
+      ]);
+      return resultado.at(-1)!.length > 0;
+    },
     async apagarParticipante(id) {
       await migrar();
       const [, , registros, publicacoes, perfis] = await sql.transaction([
@@ -651,7 +698,7 @@ function bancoPostgres(url: string): Banco {
 // ---------------------------------------------------------------- Arquivo local
 
 type Arquivo = {
-  participantes: ParticipanteComToken[];
+  participantes: (ParticipanteComToken & { recuperacao?: { hash: string; expiraEm: string } })[];
   copos: Copo[];
   mensagens: MensagemFeed[];
   reacoes: Reacao[];
@@ -741,6 +788,21 @@ function bancoLocal(): Banco {
         ) ?? null
       );
     },
+    salvarRecuperacao: (id, hash, expiraEm) => alterar((d) => {
+      const perfil = d.participantes.find((p) => p.id === id);
+      if (!perfil) return false;
+      perfil.recuperacao = { hash, expiraEm };
+      return true;
+    }),
+    recuperarCadastro: ({ id, nome, area }, hash, novoToken) => alterar((d) => {
+      const perfil = d.participantes.find((p) => p.id === id && p.nome === nome && p.area === area);
+      if (!perfil) return null;
+      if (perfil.token === novoToken) return semToken(perfil);
+      if (!perfil.recuperacao || perfil.recuperacao.hash !== hash || !(Date.parse(perfil.recuperacao.expiraEm) > Date.now())) return null;
+      perfil.token = novoToken;
+      delete perfil.recuperacao;
+      return semToken(perfil);
+    }),
     atualizarPerfil: (id, { nome, area, fotoPerfil, fotoPerfilCopoId }) =>
       alterar((d): ResultadoEdicao => {
         const participante = d.participantes.find((p) => p.id === id);
@@ -964,6 +1026,32 @@ function bancoLocal(): Banco {
         if (perfil?.fotoPerfilCopoId === id) perfil.fotoPerfilCopoId = null;
         return chave;
       }),
+    unificarParticipantes: (origem, destino) => alterar((d) => {
+      const anterior = d.participantes.find((p) => p.id === origem);
+      const mantido = d.participantes.find((p) => p.id === destino);
+      if (!anterior || !mantido) return false;
+      if (!mantido.fotoPerfil && !mantido.fotoPerfilCopoId) {
+        mantido.fotoPerfil = anterior.fotoPerfil;
+        mantido.fotoPerfilCopoId = anterior.fotoPerfilCopoId;
+      }
+      for (const copo of d.copos) {
+        if (copo.participanteId === origem) copo.participanteId = destino;
+      }
+      for (const mensagem of d.mensagens) {
+        if (mensagem.participanteId === origem) mensagem.participanteId = destino;
+      }
+      const chaveReacao = (r: Reacao) => JSON.stringify([r.alvoTipo, r.alvoId, r.emoji]);
+      const reacoesDoDestino = new Set(d.reacoes.filter((r) => r.participanteId === destino).map(chaveReacao));
+      d.reacoes = d.reacoes.filter((r) => r.participanteId !== origem || !reacoesDoDestino.has(chaveReacao(r)));
+      for (const reacao of d.reacoes) {
+        if (reacao.participanteId === origem) reacao.participanteId = destino;
+      }
+      for (const inscricao of d.inscricoesPush) {
+        if (inscricao.participanteId === origem) inscricao.participanteId = destino;
+      }
+      d.participantes = d.participantes.filter((p) => p.id !== origem);
+      return true;
+    }),
     apagarParticipante: (id) =>
       alterar((d) => {
         const perfil = d.participantes.find((p) => p.id === id);
