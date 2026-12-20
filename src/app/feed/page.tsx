@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, ImagePlus, MessageSquare, Plus, Repeat2, Send, Trash2, X } from "lucide-react";
+import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, MessageSquare, Plus, Repeat2, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
@@ -352,6 +352,12 @@ export default function FeedPage() {
                 </div>
               )}
               <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="icon" disabled={enviandoMsg || preparandoFoto}
+                  aria-label={fotoFeed ? "Trocar foto" : "Adicionar foto"} title={fotoFeed ? "Trocar foto" : "Adicionar foto"}
+                  className="size-11 shrink-0 rounded-full text-primary"
+                  onClick={() => entradaFoto.current?.click()}>
+                  {preparandoFoto ? <Spinner aria-hidden="true" /> : <Camera className="size-5" aria-hidden="true" />}
+                </Button>
                 <Input
                   id="mensagem-feed"
                   aria-label="Mande um recado para a festa"
@@ -373,11 +379,7 @@ export default function FeedPage() {
                   <span className="hidden sm:inline">Enviar</span>
                 </Button>
               </div>
-              <Button type="button" variant="ghost" size="touch" disabled={enviandoMsg || preparandoFoto}
-                onClick={() => entradaFoto.current?.click()}>
-                {preparandoFoto ? <Spinner aria-hidden="true" /> : <ImagePlus aria-hidden="true" />}
-                {preparandoFoto ? "Preparando foto…" : fotoFeed ? "Trocar foto" : "Adicionar foto"}
-              </Button>
+              {preparandoFoto && <p role="status" className="text-xs text-muted-foreground">Preparando foto…</p>}
               {texto.length > 180 && (
                 <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {texto.length}/240
