@@ -1473,6 +1473,12 @@ test("participante exclui a própria selfie, recado e comentário, sem mexer no 
   await expect(page.getByText("Registrou o 1º copo")).toBeVisible();
 
   expect((await request.get(`/api/fotos/${copo.foto}`)).status()).toBe(404);
+  // Um arquivo que ficou para trás (ou em cache de outra instância) sem registro no banco não é servido.
+  const dirFotos = path.join(process.env.CHOPP_E2E_DATA_DIR!, "fotos");
+  await writeFile(path.join(dirFotos, copo.foto), jpegMinimo);
+  const orfa = await request.get(`/api/fotos/${copo.foto}?tamanho=feed`);
+  expect(orfa.status()).toBe(404);
+  expect(orfa.headers()["cache-control"]).toBe("no-store");
   const perfil = await (await request.get("/api/eu", { headers: { "x-token": eu } })).json();
   expect(perfil).toMatchObject({ copos: 1, fotos: [] });
 });

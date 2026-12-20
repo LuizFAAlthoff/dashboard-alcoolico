@@ -22,6 +22,7 @@ import type {
  * Camada de dados. Usa Postgres (Neon) quando DATABASE_URL/POSTGRES_URL existe;
  * caso contrário grava num arquivo JSON local em .data/ (bom para desenvolvimento).
  */
+export type EstadoFoto = "visivel" | "oculta" | "ausente";
 type EdicaoPerfil = Pick<Participante, "nome" | "area" | "fotoPerfil" | "fotoPerfilCopoId">;
 type CorrecaoCopo = { volumeMl?: number; fotoOculta?: boolean };
 type ResultadoEdicao = "conflito" | "ausente" | "selfieIndisponivel" | { participante: Participante; fotoAnterior: string | null };
@@ -40,7 +41,8 @@ interface Banco {
   ultimoCopo(participanteId: string): Promise<Copo | null>;
   copoPorId(id: string): Promise<Copo | null>;
   corrigirCopo(id: string, correcao: CorrecaoCopo): Promise<Copo | null>;
-  selfieOculta(chave: string): Promise<boolean>;
+  /** Situação de uma foto no banco: ainda publicada, oculta pela organização ou excluída. */
+  estadoFoto(chave: string): Promise<EstadoFoto>;
   registrarCopo(copo: Pick<Copo, "id" | "participanteId" | "foto" | "legenda" | "volumeMl">): Promise<Copo | null>;
   tudo(): Promise<{ participantes: Participante[]; copos: Copo[] }>;
   listarFeed(): Promise<{
@@ -334,10 +336,15 @@ function bancoPostgres(url: string): Banco {
         WHERE id = ${id} RETURNING *`) as LinhaC[];
       return rows[0] ? toC(rows[0]) : null;
     },
-    async selfieOculta(chave) {
+    async estadoFoto(chave) {
       await migrar();
-      const rows = await sql`SELECT 1 FROM copos WHERE foto = ${chave} AND foto_oculta LIMIT 1`;
-      return rows.length > 0;
+      const [linha] = await sql`SELECT CASE
+          WHEN EXISTS (SELECT 1 FROM copos WHERE foto = ${chave} AND NOT foto_oculta)
+            OR EXISTS (SELECT 1 FROM mensagens_feed WHERE foto = ${chave})
+            OR EXISTS (SELECT 1 FROM participantes WHERE foto_perfil = ${chave}) THEN 'visivel'
+          WHEN EXISTS (SELECT 1 FROM copos WHERE foto = ${chave}) THEN 'oculta'
+          ELSE 'ausente' END AS estado`;
+      return linha.estado as EstadoFoto;
     },
     async registrarCopo({ id, participanteId, foto, legenda = null, volumeMl = null }) {
       await migrar();
@@ -693,8 +700,12 @@ function bancoLocal(): Banco {
         if (fotoOculta !== undefined && copo.foto) copo.fotoOculta = fotoOculta;
         return copo;
       }),
-    async selfieOculta(chave) {
-      return (await ler()).copos.some((c) => c.foto === chave && c.fotoOculta);
+    async estadoFoto(chave) {
+      const d = await ler();
+      const copos = d.copos.filter((c) => c.foto === chave);
+      if (copos.some((c) => !c.fotoOculta) || d.mensagens.some((m) => m.foto === chave) ||
+        d.participantes.some((p) => p.fotoPerfil === chave)) return "visivel";
+      return copos.length ? "oculta" : "ausente";
     },
     registrarCopo: (dados) =>
       alterar((d) => {
@@ -886,7 +897,7 @@ const MEMORIA_MS = 1500;
 const LEITURAS_MEMORIZADAS = new Set(["listarFeed", "ajustes", "tudo"]);
 const SOMENTE_LEITURA = new Set([
   "participantePorToken", "participantePorNomeArea", "listarInscricoesPush", "ultimoCopo", "copoPorId",
-  "selfieOculta", "mensagemPorId", "ultimaMensagem", "reacoesDoAlvo", "existeAlvo",
+  "estadoFoto", "mensagemPorId", "ultimaMensagem", "reacoesDoAlvo", "existeAlvo",
 ]);
 function comMemoria(banco: Banco): Banco {
   const memoria = new Map<string, { ate: number; valor: Promise<unknown> }>();

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { del, get, put } from "@vercel/blob";
+import { dangerouslyDeleteByTag } from "@vercel/functions";
 import { chaveEvento } from "./acesso-evento";
 
 /**
@@ -58,6 +59,9 @@ class CacheBytes {
 const cacheOriginais = new CacheBytes(48 * 1024 * 1024);
 /** Miniaturas já convertidas (chave + "?tamanho"), para não rodar o sharp de novo. */
 export const cacheMiniaturas = new CacheBytes(24 * 1024 * 1024);
+
+/** Tag da CDN de cada foto, para apagar todas as versões em cache quando a foto é excluída. */
+export const tagCacheFoto = (chave: string) => `foto:${chave}`;
 
 const chaveValida = (chave: string) => /^selfies\/[\w-]+\.jpg$/.test(chave);
 
@@ -129,6 +133,9 @@ export async function apagarFotos(chaves: string[]): Promise<void> {
     cacheOriginais.apagar(chave);
     cacheMiniaturas.apagar(chave);
   }
+  // Tira da CDN da Vercel a foto e as miniaturas (todas levam a mesma tag). Fora da Vercel não faz nada.
+  await dangerouslyDeleteByTag(validas.map(tagCacheFoto), { revalidationDeadlineSeconds: 0 })
+    .catch((erro) => console.error("[fotos] falha ao limpar a CDN:", erro));
   if (usandoBlob) {
     for (let i = 0; i < validas.length; i += 500) await del(validas.slice(i, i + 500));
   } else {
