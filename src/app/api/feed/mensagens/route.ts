@@ -15,7 +15,7 @@ async function _POST(req: Request) {
   const { nome, area } = eu;
   function confirmar(mensagem: MensagemFeed) {
     return Response.json({ mensagem: {
-      ...mensagem, nome, area, copoId: mensagem.copoId ?? null, foto: fotoUrl(mensagem.foto ?? null),
+      ...mensagem, nome, area, copoId: mensagem.copoId ?? null, mensagemId: mensagem.mensagemId ?? null, foto: fotoUrl(mensagem.foto ?? null),
     } }, { status: 201 });
   }
   const envio = req.headers.get("x-envio-id");
@@ -50,6 +50,14 @@ async function _POST(req: Request) {
   if (copoId && !(await db.existeAlvo("copo", copoId))) {
     return Response.json({ erro: "Este registro de copo não foi encontrado." }, { status: 404 });
   }
+  // Comentário em recado ou publicação: só no item principal (não existe resposta de comentário) e sem foto.
+  const mensagemId = typeof corpo?.mensagemId === "string" && corpo.mensagemId.trim() ? corpo.mensagemId.trim().slice(0, 128) : null;
+  if (mensagemId) {
+    if (copoId || multipart) return Response.json({ erro: "Comentário inválido." }, { status: 400 });
+    const alvo = await db.mensagemPorId(mensagemId);
+    if (!alvo) return Response.json({ erro: "Esta publicação não existe mais." }, { status: 404 });
+    if (alvo.copoId || alvo.mensagemId) return Response.json({ erro: "Não é possível responder a um comentário." }, { status: 400 });
+  }
 
   const ultima = await db.ultimaMensagem(eu.id);
   if (ultima) {
@@ -76,7 +84,7 @@ async function _POST(req: Request) {
   const descartar = () => chave ? apagarFotos([chave]).catch((erro) => console.error("[feed] falha ao descartar foto:", erro)) : Promise.resolve();
   let mensagem: MensagemFeed | null;
   try {
-    mensagem = await db.criarMensagem({ id, participanteId: eu.id, texto: textoBruto, copoId, foto: chave, tipoPublicacao });
+    mensagem = await db.criarMensagem({ id, participanteId: eu.id, texto: textoBruto, copoId, mensagemId, foto: chave, tipoPublicacao });
   } catch (erro) {
     // Em caso de confirmação incerta, só descarte a imagem depois de consultar o registro.
     const leitura = await db.mensagemPorId(id).then((registro) => ({ registro })).catch(() => null);
@@ -93,7 +101,7 @@ async function _POST(req: Request) {
     return repetida ? confirmar(repetida) : festaEncerrada();
   }
   if (mensagem.foto !== chave) await descartar();
-  agendarNotificacao({ tipo: chave ? "foto" : copoId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
+  agendarNotificacao({ tipo: chave ? "foto" : copoId || mensagemId ? "comentario" : "recado", id: mensagem.id, autor: eu.id });
   return confirmar(mensagem);
 }
 

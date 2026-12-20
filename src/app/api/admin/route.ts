@@ -23,7 +23,7 @@ async function listar() {
     })),
     mensagens: mensagens.slice().reverse().map((m) => ({
       id: m.id, nome: nomes.get(m.participanteId) ?? "?", texto: m.texto,
-      copoId: m.copoId ?? null, criadoEm: m.criadoEm, tipoPublicacao: m.tipoPublicacao, foto: fotoUrl(m.foto ?? null),
+      copoId: m.copoId ?? null, mensagemId: m.mensagemId ?? null, criadoEm: m.criadoEm, tipoPublicacao: m.tipoPublicacao, foto: fotoUrl(m.foto ?? null),
     })),
   }, { headers: { "Cache-Control": "no-store" } });
 }

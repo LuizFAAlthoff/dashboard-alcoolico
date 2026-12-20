@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, MessageSquare, Plus, Repeat2, Send, Trash2, X } from "lucide-react";
+import { ArrowUp, Beer, Camera, CircleAlert, Crown, Gauge, MessageSquare, Repeat2, Send, SmilePlus, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { AvisoRetrospectiva } from "@/components/AvisoRetrospectiva";
 import { IconeCopos, LogoChoppBi } from "@/components/IconesChopp";
@@ -184,7 +184,7 @@ export default function FeedPage() {
     }
   }
 
-  async function enviarComentario(copoId: string, comentarioTexto: string) {
+  async function enviarComentario(alvoTipo: AlvoReacao, alvoId: string, comentarioTexto: string) {
     const tokenAtual = lerToken();
     if (!tokenAtual) {
       setErroAcao("Cadastre-se primeiro para comentar no feed.");
@@ -196,7 +196,7 @@ export default function FeedPage() {
         "Content-Type": "application/json",
         "x-token": tokenAtual,
       },
-      body: JSON.stringify({ texto: comentarioTexto, copoId }),
+      body: JSON.stringify({ texto: comentarioTexto, ...(alvoTipo === "copo" ? { copoId: alvoId } : { mensagemId: alvoId }) }),
     });
     await lerResposta(resposta);
     const atualizado = await carregar();
@@ -585,7 +585,7 @@ function CardItemFeed({
   arquivado?: boolean;
   popId: string | null;
   aoReagir: (alvoTipo: AlvoReacao, alvoId: string, emoji: TipoReacao) => Promise<void>;
-  aoComentar: (copoId: string, texto: string) => Promise<boolean>;
+  aoComentar: (alvoTipo: AlvoReacao, alvoId: string, texto: string) => Promise<boolean>;
 }) {
   const [comentando, setComentando] = useState(false);
   const [comentario, setComentario] = useState("");
@@ -594,13 +594,13 @@ function CardItemFeed({
 
   async function enviarComent(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (item.tipo !== "copo" || enviandoComent) return;
+    if (enviandoComent) return;
     const limpo = comentario.trim();
     if (!limpo) return;
     setEnviandoComent(true);
     setErroComent("");
     try {
-      const ok = await aoComentar(item.id, limpo);
+      const ok = await aoComentar(item.tipo, item.id, limpo);
       if (ok) {
         setComentario("");
         setComentando(false);
@@ -625,12 +625,19 @@ function CardItemFeed({
         descricao: item.foto ? "A publicação e a foto saem do feed de forma definitiva." : "A publicação sai do feed de forma definitiva.",
       };
 
+  const comentarios = item.comentarios ?? [];
+  const textoItem = item.tipo === "copo" ? item.legenda : item.texto;
+  const rotuloAlvo = item.tipo === "copo" ? `no copo de ${item.nome}` : item.tipoPublicacao ? `na publicação de ${item.nome}` : `no recado de ${item.nome}`;
   const autor = (
     <>
-      <AvatarPessoa foto={item.avatar} nome={item.nome} className="size-9" classNameIniciais="bg-secondary text-xs font-semibold text-foreground" />
+      <AvatarPessoa foto={item.avatar} nome={item.nome} className="size-10" classNameIniciais="bg-secondary text-xs font-semibold text-foreground" />
       <div className="min-w-0">
-        <p className="wrap-anywhere text-sm font-semibold leading-tight">{item.nome}</p>
-        <p className="wrap-anywhere text-xs text-muted-foreground">{item.area}</p>
+        <p className="truncate text-[15px] font-semibold leading-tight">{item.nome}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {item.area}
+          <span aria-hidden="true"> · </span>
+          <time dateTime={item.criadoEm} className="tabular-nums">{arquivado ? dataHora(item.criadoEm) : hora(item.criadoEm)}</time>
+        </p>
       </div>
     </>
   );
@@ -642,7 +649,7 @@ function CardItemFeed({
         item.tipo === "mensagem" && "border-l-2 border-l-primary/80",
       )}
     >
-      <CardHeader className="flex flex-row items-center justify-between gap-3">
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         {item.temSelfies && !arquivado ? (
           <Link href={`/linha-do-tempo#participante-${item.participanteId}`}
             aria-label={`Ver selfies de ${item.nome}`}
@@ -651,10 +658,10 @@ function CardItemFeed({
           </Link>
         ) : <div className="flex min-w-0 items-center gap-2.5">{autor}</div>}
 
-        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+        <div className="flex shrink-0 items-center gap-1 text-xs tabular-nums">
           <span
             className={cn(
-              "rounded-md border px-2 py-0.5 font-medium",
+              "rounded-full border px-2 py-0.5 font-medium whitespace-nowrap",
               item.tipo === "copo"
                 ? "border-cerveja/63 bg-cerveja/16 text-primary"
                 : "border-border bg-secondary text-foreground",
@@ -662,10 +669,9 @@ function CardItemFeed({
           >
             {item.tipo === "copo" ? `Copo #${num(item.n)}` : item.tipoPublicacao === "foto" ? "Foto" : item.tipoPublicacao ? TIPOS_PUBLICACAO[item.tipoPublicacao] : "Recado"}
           </span>
-          <time dateTime={item.criadoEm}>{arquivado ? dataHora(item.criadoEm) : hora(item.criadoEm)}</time>
           {pedidoExclusao && aoPedirExclusao && (
             <Button type="button" size="icon" variant="ghost" aria-label={pedidoExclusao.titulo.replace("?", "")}
-              className="-mr-1.5 size-9 text-muted-foreground hover:text-error" onClick={() => aoPedirExclusao(pedidoExclusao)}>
+              className="-mr-2 size-11 text-muted-foreground hover:text-error" onClick={() => aoPedirExclusao(pedidoExclusao)}>
               <Trash2 className="size-4" aria-hidden="true" />
             </Button>
           )}
@@ -681,7 +687,12 @@ function CardItemFeed({
                 aria-label={item.tipo === "copo" ? `Ampliar selfie de ${item.nome}, copo ${item.n}` : `Ampliar foto de ${item.nome}`}
                 className="block w-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                <AspectRatio ratio={item.tipo === "copo" ? 3 / 4 : 4 / 3} className="overflow-hidden rounded-xl border border-border bg-background">
+                <AspectRatio ratio={item.tipo === "copo" ? 3 / 4 : 4 / 5} className="overflow-hidden rounded-xl border border-border bg-background">
+                  {item.tipo !== "copo" && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={miniaturaFoto(item.foto, "feed")} alt="" aria-hidden="true" loading="lazy" decoding="async"
+                      className="absolute inset-0 size-full scale-110 object-cover opacity-60 blur-xl" />
+                  )}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={miniaturaFoto(item.foto, "feed")}
@@ -718,13 +729,13 @@ function CardItemFeed({
             </p>
           </div>
         ) : null}
-        {(item.tipo === "copo" ? item.legenda : item.texto) && (
-          <p className="wrap-anywhere text-[15px] leading-relaxed text-foreground">
-            {item.tipo === "copo" ? item.legenda : item.texto}
+        {textoItem && (
+          <p className={cn("wrap-anywhere leading-relaxed text-foreground", item.tipo === "mensagem" && !item.foto ? "text-base" : "text-[15px]")}>
+            {textoItem}
           </p>
         )}
 
-        {/* Emoticons customizados */}
+        {/* Reações e comentar na mesma linha */}
         {arquivado ? (
           <ReacoesArquivadas contagens={item.contagens} />
         ) : (
@@ -736,74 +747,84 @@ function CardItemFeed({
             minhasReacoes={item.minhasReacoes}
             popId={popId}
             aoReagir={aoReagir}
+            acaoExtra={podeInteragir && (
+              <Button
+                type="button"
+                size="touch"
+                variant={comentando ? "secondary" : "outline"}
+                aria-expanded={comentando}
+                aria-label={comentando ? "Fechar comentário" : "Comentar"}
+                onClick={() => setComentando((v) => !v)}
+                className="rounded-full px-3"
+              >
+                <MessageSquare className="size-4" aria-hidden="true" />
+                <span>Comentar</span>
+                {comentarios.length > 0 && (
+                  <span aria-hidden="true" className="rounded-full bg-foreground/[0.08] px-1.5 py-0.5 text-[11px] leading-none font-semibold tabular-nums">
+                    {num(comentarios.length)}
+                  </span>
+                )}
+              </Button>
+            )}
           />
         )}
 
-        {/* Comentários em copos */}
-        {item.tipo === "copo" && (item.comentarios.length > 0 || podeInteragir) && (
-          <div className="space-y-2 border-t border-border/70 pt-2.5">
-            {item.comentarios.length > 0 && (
-              <ul className="space-y-1.5">
-                {item.comentarios.map((c) => (
-                  <li key={c.id} className="rounded-lg bg-background/60 px-3 py-2 text-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-foreground">{c.nome}</span>
-                      <span className="flex items-center gap-1">
-                        <time dateTime={c.criadoEm} className="text-[11px] text-muted-foreground tabular-nums">
-                          {hora(c.criadoEm)}
-                        </time>
-                        {!arquivado && meuId !== null && c.participanteId === meuId && aoPedirExclusao && (
-                          <Button type="button" size="icon" variant="ghost" aria-label="Excluir meu comentário"
-                            className="-my-1.5 -mr-2 size-9 text-muted-foreground hover:text-error"
-                            onClick={() => aoPedirExclusao({ tipo: "mensagem", id: c.id, titulo: "Excluir meu comentário?", descricao: "O comentário sai do feed de forma definitiva." })}>
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </Button>
-                        )}
-                      </span>
+        {/* Comentários (copos, recados e publicações) */}
+        {(comentarios.length > 0 || comentando) && (
+          <div className="space-y-2 border-t border-border/70 pt-3">
+            {comentarios.length > 0 && (
+              <ul aria-label="Comentários" className="space-y-2">
+                {comentarios.map((c) => (
+                  <li key={c.id} className="flex items-start gap-2">
+                    <AvatarPessoa foto={c.avatar} nome={c.nome} className="mt-0.5 size-7" classNameIniciais="bg-secondary text-[10px] font-semibold text-foreground" />
+                    <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm bg-background/80 px-3 py-2 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-foreground">{c.nome}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          <time dateTime={c.criadoEm} className="text-[11px] text-muted-foreground tabular-nums">
+                            {hora(c.criadoEm)}
+                          </time>
+                          {!arquivado && meuId !== null && c.participanteId === meuId && aoPedirExclusao && (
+                            <Button type="button" size="icon" variant="ghost" aria-label="Excluir meu comentário"
+                              className="-my-2 -mr-2.5 size-9 text-muted-foreground hover:text-error"
+                              onClick={() => aoPedirExclusao({ tipo: "mensagem", id: c.id, titulo: "Excluir meu comentário?", descricao: "O comentário sai do feed de forma definitiva." })}>
+                              <Trash2 className="size-4" aria-hidden="true" />
+                            </Button>
+                          )}
+                        </span>
+                      </div>
+                      <p className="wrap-anywhere text-foreground/85">{c.texto}</p>
                     </div>
-                    <p className="wrap-anywhere text-muted-foreground">{c.texto}</p>
                   </li>
                 ))}
               </ul>
             )}
 
-            {podeInteragir && (
-              <div>
-                <Button
-                  type="button"
-                  size="touch"
-                  variant="ghost"
-                  aria-expanded={comentando}
-                  onClick={() => setComentando((v) => !v)}
-                  className="-ml-2 h-11 px-2 text-xs text-muted-foreground"
-                >
-                  <MessageSquare className="size-4" aria-hidden="true" />
-                  {comentando ? "Fechar comentário" : "Comentar"}
-                </Button>
-
-                {comentando && (
-                  <form onSubmit={enviarComent} className="mt-2 space-y-2">
-                    <div className="flex gap-2">
-                      <Input
-                        value={comentario}
-                        onChange={(e) => setComentario(e.target.value)}
-                        maxLength={240}
-                        aria-label={`Comentar no copo de ${item.nome}`}
-                        placeholder="Escreva um comentário…"
-                        className="h-11 flex-1 bg-background px-3 text-base md:text-base"
-                      />
-                      <Button
-                        type="submit"
-                        size="touch"
-                        disabled={enviandoComent || !comentario.trim()}
-                      >
-                        {enviandoComent ? <Spinner aria-hidden="true" /> : "Enviar"}
-                      </Button>
-                    </div>
-                    {erroComent && <p className="text-xs text-error">{erroComent}</p>}
-                  </form>
-                )}
-              </div>
+            {podeInteragir && comentando && (
+              <form onSubmit={enviarComent} className="space-y-1.5">
+                <div className="flex gap-2">
+                  <Input
+                    autoFocus
+                    value={comentario}
+                    onChange={(e) => setComentario(e.target.value)}
+                    maxLength={240}
+                    aria-label={`Comentar ${rotuloAlvo}`}
+                    placeholder="Escreva um comentário…"
+                    enterKeyHint="send"
+                    className="h-11 min-w-0 flex-1 rounded-full bg-background px-4 text-base md:text-base"
+                  />
+                  <Button
+                    type="submit"
+                    size="touch"
+                    aria-label="Enviar"
+                    disabled={enviandoComent || !comentario.trim()}
+                    className="shrink-0 rounded-full"
+                  >
+                    {enviandoComent ? <Spinner aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
+                  </Button>
+                </div>
+                {erroComent && <p role="alert" className="text-xs text-error">{erroComent}</p>}
+              </form>
             )}
           </div>
         )}
@@ -840,7 +861,10 @@ function BarraReacoes({
   minhasReacoes,
   popId,
   aoReagir,
+  acaoExtra,
 }: {
+  /** Ação exibida ao lado de "Reagir" (ex.: comentar). */
+  acaoExtra?: ReactNode;
   alvoTipo: AlvoReacao;
   alvoId: string;
   temFoto: boolean;
@@ -912,17 +936,23 @@ function BarraReacoes({
     );
   }
   return (
-    <div role="group" aria-label="Reações" className="flex flex-wrap items-center gap-1 sm:gap-2">
-      {reacoes.map((r) => botaoReacao(r))}
+    <div className="space-y-2">
+      {/* No celular só aparecem as reações já usadas; no desktop, todas. */}
+      <div role="group" aria-label="Reações" className={cn("flex flex-wrap items-center gap-1 sm:gap-2", !reacoes.some((r) => (contagens[r.tipo] ?? 0) > 0) && "hidden lg:flex")}>
+        {reacoes.map((r) => botaoReacao(r))}
+      </div>
+      <div className={cn("flex flex-wrap items-center gap-2", !acaoExtra && "lg:hidden")}>
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogTrigger render={<Button type="button" size="touch" variant="outline" className="rounded-full px-3 lg:hidden" />}>
-          <Plus aria-hidden="true" /> Reagir
+          <SmilePlus aria-hidden="true" /> Reagir
         </DialogTrigger>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogTitle className="pr-8">Reagir à publicação</DialogTitle>
           <div className="grid grid-cols-2 gap-2">{reacoes.map((r) => botaoReacao(r, true))}</div>
         </DialogContent>
       </Dialog>
+      {acaoExtra}
+      </div>
     </div>
   );
 }

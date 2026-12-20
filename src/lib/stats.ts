@@ -265,6 +265,7 @@ export type ItemFeed =
       criadoEm: string;
       contagens: Record<TipoReacao, number>;
       minhasReacoes: TipoReacao[];
+      comentarios?: ComentarioFeed[];
     };
 
 export type FeedDados = ReturnType<typeof calcularFeed> & { encerradaEm?: string; eventos?: EventoFeed[]; meuId?: string | null };
@@ -308,12 +309,14 @@ export function calcularFeed(
   const resumo = (alvoTipo: AlvoReacao, alvoId: string) =>
     resumirReacoes(reacoesPorAlvo.get(`${alvoTipo}:${alvoId}`) ?? [], meuId);
 
-  const comentariosPorCopo = new Map<string, ComentarioFeed[]>();
+  // Comentários ficam agrupados pelo item comentado: `copo:<id>` ou `mensagem:<id>`.
+  const comentariosPorAlvo = new Map<string, ComentarioFeed[]>();
   const mensagensLivres: MensagemFeed[] = [];
   for (const m of mensagens) {
-    if (m.copoId) {
+    const alvo = m.copoId ? `copo:${m.copoId}` : m.mensagemId ? `mensagem:${m.mensagemId}` : null;
+    if (alvo) {
       const autor = pessoa.get(m.participanteId);
-      const lista = comentariosPorCopo.get(m.copoId) ?? [];
+      const lista = comentariosPorAlvo.get(alvo) ?? [];
       lista.push({
         id: m.id,
         participanteId: m.participanteId,
@@ -323,7 +326,7 @@ export function calcularFeed(
         texto: m.texto,
         criadoEm: m.criadoEm,
       });
-      comentariosPorCopo.set(m.copoId, lista);
+      comentariosPorAlvo.set(alvo, lista);
     } else {
       mensagensLivres.push(m);
     }
@@ -346,7 +349,7 @@ export function calcularFeed(
       criadoEm: c.criadoEm,
       contagens,
       minhasReacoes,
-      comentarios: comentariosPorCopo.get(c.id) ?? [],
+      comentarios: comentariosPorAlvo.get(`copo:${c.id}`) ?? [],
     };
   });
 
@@ -367,6 +370,7 @@ export function calcularFeed(
       criadoEm: m.criadoEm,
       contagens,
       minhasReacoes,
+      comentarios: comentariosPorAlvo.get(`mensagem:${m.id}`) ?? [],
     };
   });
 

@@ -461,10 +461,13 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
   await copo.getByRole("button", { name: "Saúde!: 1" }).click();
   await expect(copo.getByRole("button", { name: "Saúde!: 1" })).toHaveCount(0);
 
+  // Sem reações, o celular mostra só a linha de ações: Reagir e Comentar lado a lado.
   const reacoes = copo.getByRole("group", { name: "Reações", exact: true });
-  await expect(reacoes.getByRole("button")).toHaveCount(1);
-  expect(await reacoes.evaluate((grupo) => grupo.scrollWidth)).toBeLessThanOrEqual(await reacoes.evaluate((grupo) => grupo.clientWidth));
-  await reacoes.getByRole("button", { name: "Reagir", exact: true }).click();
+  await expect(reacoes).toBeHidden();
+  const botaoReagir = copo.getByRole("button", { name: "Reagir", exact: true });
+  const botaoComentar = copo.getByRole("button", { name: "Comentar", exact: true });
+  expect(Math.abs((await botaoReagir.boundingBox())!.y - (await botaoComentar.boundingBox())!.y)).toBeLessThan(4);
+  await botaoReagir.click();
   for (const label of ["Saúde!", "Trincando", "Embalado", "Lenda", "Kkkk", "Mais uma!", "Amei", "Foto de capa!"]) {
     await expect(seletorReacoes.getByRole("button", { name: `${label}: 0`, exact: true })).toBeVisible();
   }
@@ -473,6 +476,7 @@ test("feed mantém recados, comentários e reações e a Evolução apresenta as
   expect((await respostaTrincando).ok()).toBeTruthy();
   await page.reload();
   await expect(reacoes.getByRole("button", { name: "Trincando: 1", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(await reacoes.evaluate((grupo) => grupo.scrollWidth)).toBeLessThanOrEqual(await reacoes.evaluate((grupo) => grupo.clientWidth));
 
   const painel = await (await page.request.get("/api/dashboard")).json();
   expect(painel.ranking.map((pessoa: { nome: string }) => pessoa.nome)).toEqual(["Bia do Feed", "Ana do Feed"]);
@@ -1432,6 +1436,47 @@ test("missão relâmpago aparece no app e a TV abre o modo telão", async ({ pag
   expect((await (await request.get("/api/missao")).json()).missao).toMatchObject({ texto: "Rodada da água: registre um copo de água!" });
   await cartao.getByRole("button", { name: "Encerrar missão" }).click();
   await expect(page.getByText("Missão encerrada.")).toBeVisible();
+});
+
+test("recados e publicações aceitam comentários, com reagir e comentar na mesma linha", async ({ page, request, baseURL }) => {
+  await request.get(convite);
+  const cadastrar = async (nome: string) => (await (await request.post("/api/participantes", { data: { nome, area: "Vendas" } })).json()).token as string;
+  const autora = await cadastrar("Iara Recado");
+  const leitor = await cadastrar("Joca Comenta");
+  const { mensagem: recado } = await (await request.post("/api/feed/mensagens", { headers: { "x-token": autora }, data: { texto: "Quem topa a foto do time?" } })).json();
+
+  // Não existe resposta de comentário nem comentário com foto.
+  const { mensagem: comentarioApi } = await (await request.post("/api/feed/mensagens", { headers: { "x-token": leitor }, data: { texto: "Eu!", mensagemId: recado.id } })).json();
+  expect(comentarioApi.mensagemId).toBe(recado.id);
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  expect((await request.post("/api/feed/mensagens", { headers: { "x-token": leitor }, data: { texto: "Resposta", mensagemId: comentarioApi.id } })).status()).toBe(400);
+  expect((await request.post("/api/feed/mensagens", { headers: { "x-token": leitor }, data: { texto: "x", mensagemId: "nao-existe" } })).status()).toBe(404);
+
+  await page.context().addCookies([{ name: "chopp_bi_token", value: leitor, url: baseURL! }]);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(convite);
+  await page.goto("/feed");
+  const card = page.locator('[data-slot="card"]').filter({ hasText: "Quem topa a foto do time?" });
+  await expect(card.getByRole("list", { name: "Comentários" }).getByText("Eu!")).toBeVisible();
+
+  // Reagir e Comentar ficam na mesma linha, sem estourar a largura do card.
+  const reagir = card.getByRole("button", { name: "Reagir", exact: true });
+  const comentar = card.getByRole("button", { name: "Comentar", exact: true });
+  const [caixaReagir, caixaComentar] = [(await reagir.boundingBox())!, (await comentar.boundingBox())!];
+  expect(Math.abs(caixaReagir.y - caixaComentar.y)).toBeLessThan(4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  await comentar.click();
+  await card.getByRole("textbox", { name: "Comentar no recado de Iara Recado" }).fill("Bora!");
+  await card.getByRole("button", { name: "Enviar", exact: true }).click();
+  await expect(card.getByText("Bora!")).toBeVisible();
+
+  // A autora apaga o recado e os comentários vão junto.
+  expect((await request.delete(`/api/feed/mensagens?id=${recado.id}`, { headers: { "x-token": autora } })).ok()).toBeTruthy();
+  const feed = await (await request.get("/api/feed")).json();
+  expect(JSON.stringify(feed)).not.toContain("Bora!");
+  expect(feed.itens.some((item: { texto?: string }) => item.texto === "Eu!")).toBe(false);
+  expect((await request.delete(`/api/feed/mensagens?id=${comentarioApi.id}`, { headers: { "x-token": leitor } })).status()).toBe(404);
 });
 
 test("participante exclui a própria selfie, recado e comentário, sem mexer no que é dos outros", async ({ page, request, baseURL }) => {
