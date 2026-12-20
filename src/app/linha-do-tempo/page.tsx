@@ -5,6 +5,7 @@ import { miniaturaFoto } from "@/lib/miniaturas";
 import { ChevronLeft, ChevronRight, CircleAlert, ImageIcon, Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
+import { LogoChoppBi } from "@/components/IconesChopp";
 import { LinkPerfil } from "@/components/LinkPerfil";
 import { NavegacaoEvento } from "@/components/NavegacaoEvento";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -168,10 +169,13 @@ export default function LinhaDoTempoPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-5 px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 lg:pb-8 xl:px-8">
-      <header className="border-b border-border pb-4 lg:space-y-4">
-        <NavegacaoEvento atual="linha" />
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-[28px]/[34px] font-[650] tracking-tight">Linha do tempo</h1>
+      <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <LogoChoppBi className="size-10 shrink-0" />
+          <h1 className="truncate text-[clamp(1.25rem,4vw,1.65rem)] leading-tight font-bold tracking-tight">Linha do tempo</h1>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <NavegacaoEvento atual="linha" />
           <div className="flex shrink-0 items-center gap-2">
             {/* Passa todas as selfies da festa, em ordem de horário. No celular, só o ícone. */}
             {Boolean(dados?.length) && (
@@ -242,7 +246,7 @@ function CarrosselGrupo({ grupo, apresentar }: { grupo: Grupo; apresentar: () =>
         <CardContent>
           <CarouselContent className="-ml-2">
             {grupo.fotos.map((foto) => (
-              <CarouselItem key={foto.id} aria-roledescription="foto" className="basis-28 pl-2 sm:basis-32">
+              <CarouselItem key={foto.id} aria-roledescription="foto" className="basis-[42%] pl-2 sm:basis-40">
                 <figure className="space-y-1.5">
                   <Dialog>
                     <DialogTrigger aria-label={`Ampliar selfie: ${foto.titulo}`} className="block w-full rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">

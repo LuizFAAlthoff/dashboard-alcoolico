@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronLeft, ChevronRight, Maximize2, Pause, Play, RotateCcw } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Flame, Images, Maximize2, Pause, Play, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvatarPessoa } from "@/components/AvatarPessoa";
@@ -8,7 +8,8 @@ import { Creditos } from "@/components/Creditos";
 import { LogoChoppBi, MedalhaPosicao } from "@/components/IconesChopp";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { hora, lerResposta, num } from "@/lib/cliente";
+import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
+import { HORARIO_FESTA } from "@/lib/config";
 import { miniaturaFoto } from "@/lib/miniaturas";
 import type { Retrospectiva } from "@/lib/retrospectiva";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ function montarSlides(dados: Retrospectiva): Slide[] {
 export function ApresentacaoRetrospectiva({ previa = false }: { previa?: boolean }) {
   const [dados, setDados] = useState<Retrospectiva | null>(null);
   const [erro, setErro] = useState("");
+  const [aguardando, setAguardando] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const retorno = previa ? { href: "/admin", rotulo: "Administração" } : { href: "/dashboard", rotulo: "Painel" };
 
@@ -43,10 +45,12 @@ export function ApresentacaoRetrospectiva({ previa = false }: { previa?: boolean
     fetch(previa ? "/api/retrospectiva?previa=1" : "/api/retrospectiva", { signal: controle.signal, cache: "no-store" })
       .then((resposta) => lerResposta<Retrospectiva>(resposta))
       .then((retrospectiva) => {
-        if (!controle.signal.aborted) setDados(retrospectiva);
+        if (!controle.signal.aborted) { setDados(retrospectiva); setAguardando(false); }
       })
       .catch((falha) => {
         if (!controle.signal.aborted) {
+          // 409: a festa ainda não acabou. Mostra quando fica pronta em vez de um erro.
+          setAguardando(falha instanceof ErroResposta && falha.status === 409);
           setErro(falha instanceof TypeError ? "Confira sua conexão para carregar a retrospectiva." : falha.message);
         }
       });
@@ -54,12 +58,29 @@ export function ApresentacaoRetrospectiva({ previa = false }: { previa?: boolean
   }, [previa, tentativa]);
 
   if (dados) return <Apresentacao dados={dados} previa={previa} retorno={retorno} />;
+  const horaFim = new Intl.DateTimeFormat("pt-BR", { timeZone: HORARIO_FESTA.fuso, hour: "2-digit", minute: "2-digit" })
+    .format(Date.parse(HORARIO_FESTA.fim)).replace(":00", "h");
 
   return (
     <main className="mx-auto w-full max-w-lg space-y-4 px-4 py-8">
       <Link href={retorno.href} className={buttonVariants({ size: "touch", variant: "ghost" })}><ArrowLeft aria-hidden="true" /> {retorno.rotulo}</Link>
       <h1 className="text-3xl font-bold">{previa ? "Prévia da retrospectiva" : "Retrospectiva da festa"}</h1>
-      {erro ? (
+      {aguardando ? (
+        <section aria-labelledby="retro-espera" className="space-y-4 rounded-2xl border border-border bg-card p-5">
+          <span aria-hidden="true" className="grid size-12 place-items-center rounded-full bg-cerveja/25 text-primary"><Clapperboard className="size-6" /></span>
+          <div className="space-y-1">
+            <h2 id="retro-espera" className="text-lg font-semibold">Fica pronta no fim da festa</h2>
+            <p className="text-muted-foreground">
+              Às {horaFim} a organização encerra a festa e a retrospectiva é liberada, com o ranking final e as selfies de todo mundo.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/feed" className={buttonVariants({ size: "touch" })}><Flame aria-hidden="true" /> Ver o feed</Link>
+            <Link href="/linha-do-tempo" className={buttonVariants({ size: "touch", variant: "outline" })}><Images aria-hidden="true" /> Linha do tempo</Link>
+            <Button size="touch" variant="ghost" onClick={() => { setErro(""); setAguardando(false); setTentativa((atual) => atual + 1); }}>Atualizar</Button>
+          </div>
+        </section>
+      ) : erro ? (
         <div className="space-y-3">
           <p role="alert" className="text-muted-foreground">{erro}</p>
           <Button size="touch" variant="outline" onClick={() => { setErro(""); setTentativa((atual) => atual + 1); }}>Atualizar</Button>

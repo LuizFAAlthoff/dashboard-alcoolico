@@ -150,6 +150,11 @@ function CadastroConteudo() {
 
       <div className="mt-2">
         <h1 className="text-[28px]/[34px] font-[650] tracking-tight">{encerrada ? "Retrospectiva da festa" : "Entrar na festa"}</h1>
+        {!encerrada && (
+          <p className="mt-1 text-sm text-muted-foreground [@media(max-height:640px)]:hidden">
+            Registre seus copos, poste selfies e acompanhe o ranking ao vivo.
+          </p>
+        )}
       </div>
 
       {token === undefined || (token && !verificado) ? (

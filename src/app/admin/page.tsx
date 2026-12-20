@@ -29,7 +29,7 @@ const MISSOES_PRONTAS = [
 const DURACOES_MISSAO = [5, 10, 15, 30];
 
 type CopoAdmin = { id: string; nome: string; foto: string | null; fotoOculta?: boolean; criadoEm: string; volumeMl?: number | null };
-type MensagemAdmin = { id: string; nome: string; copoId: string | null; texto: string; criadoEm: string; foto?: string | null; tipoPublicacao?: TipoPublicacao | null };
+type MensagemAdmin = { id: string; nome: string; copoId: string | null; mensagemId?: string | null; texto: string; criadoEm: string; foto?: string | null; tipoPublicacao?: TipoPublicacao | null };
 type PerfilAdmin = { id: string; nome: string; area: string };
 type Estado = {
   ajustes: Ajustes;
@@ -322,7 +322,7 @@ export default function Admin() {
         tituloCopos.current?.focus();
       } else {
         const { ok } = await chamar<{ ok: boolean }>({ acao: "apagarMensagem", id: acao.mensagem.id });
-        setEstado((anterior) => anterior && { ...anterior, mensagens: anterior.mensagens.filter((m) => m.id !== acao.mensagem.id) });
+        setEstado((anterior) => anterior && { ...anterior, mensagens: anterior.mensagens.filter((m) => m.id !== acao.mensagem.id && m.mensagemId !== acao.mensagem.id) });
         setMensagem({ texto: ok ? "Mensagem removida do feed." : "Esta mensagem já havia sido removida." });
         tituloMensagens.current?.focus();
       }
@@ -549,12 +549,12 @@ export default function Admin() {
                     <p className="wrap-anywhere text-sm font-medium">{m.nome}</p>
                     {m.texto && <p className="wrap-anywhere whitespace-pre-wrap text-sm">{m.texto}</p>}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {m.copoId ? "Comentário" : m.tipoPublicacao ? TIPOS_PUBLICACAO[m.tipoPublicacao] : "Recado"} · <time dateTime={m.criadoEm}>{hora(m.criadoEm)}</time>
+                      {m.copoId || m.mensagemId ? "Comentário" : m.tipoPublicacao ? TIPOS_PUBLICACAO[m.tipoPublicacao] : "Recado"} · <time dateTime={m.criadoEm}>{hora(m.criadoEm)}</time>
                     </p>
                     {m.foto && <a href={m.foto} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm underline"><ImageIcon className="size-4" aria-hidden="true" /> Ver foto</a>}
                   </div>
                   <Button type="button" size="touch" variant="ghost"
-                    aria-label={`Apagar ${m.copoId ? "comentário" : m.tipoPublicacao ? "publicação" : "recado"} de ${m.nome}`} disabled={ocupado}
+                    aria-label={`Apagar ${m.copoId || m.mensagemId ? "comentário" : m.tipoPublicacao ? "publicação" : "recado"} de ${m.nome}`} disabled={ocupado}
                     className="size-11 shrink-0 px-0 text-error hover:text-error"
                     onClick={(e) => abrirExclusao({ tipo: "mensagem", mensagem: m }, e.currentTarget)}>
                     <Trash2 className="size-5" aria-hidden="true" />

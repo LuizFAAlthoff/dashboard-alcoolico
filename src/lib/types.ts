@@ -66,6 +66,8 @@ export type MensagemFeed = {
   participanteId: string;
   texto: string;
   copoId?: string | null;
+  /** Comentário em um recado ou publicação do feed (o id da mensagem comentada). */
+  mensagemId?: string | null;
   foto?: string | null;
   tipoPublicacao?: TipoPublicacao | null;
   criadoEm: string; // ISO

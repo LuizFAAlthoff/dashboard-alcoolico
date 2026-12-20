@@ -132,7 +132,8 @@ export default function Inicio() {
           <AlertDescription>Abra o link enviado pela organização para ver o placar.</AlertDescription>
         </Alert>
       ) : dados ? (
-        <>
+        // No desktop, copo e relógio lado a lado; no celular, um embaixo do outro.
+        <div className="flex flex-1 flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-10">
           <PainelCopo
             visao={visao}
             aoInverter={() => setVisao((v) => (v === "real" ? "esperado" : "real"))}
@@ -141,7 +142,8 @@ export default function Inicio() {
             total={total}
           />
 
-          <section aria-labelledby="relogio-titulo" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6">
+          <div className="flex flex-col gap-4 lg:gap-6">
+          <section aria-labelledby="relogio-titulo" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6 lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:p-6">
             <div className="min-w-0 space-y-0.5 text-right">
               <p id="relogio-titulo" className="font-display text-[clamp(0.9rem,4.6vw,1.125rem)] leading-tight font-bold tracking-tight tabular-nums sm:text-2xl/8">
                 {statusRelogio}{tempoRestante && <> <span className="block whitespace-nowrap sm:inline">{tempoRestante}</span></>}
@@ -153,7 +155,7 @@ export default function Inicio() {
             <RelogioContagem
               tempo={progressoTempo}
               consumoReal={total > 0 ? 1 - real / total : 0}
-              className="w-[clamp(4.5rem,24vw,6rem)] sm:w-32 lg:w-28"
+              className="w-[clamp(4.5rem,24vw,6rem)] sm:w-32 lg:w-40"
             />
             <ul className="min-w-0 space-y-1 text-[clamp(0.68rem,3.4vw,0.875rem)] whitespace-nowrap tabular-nums">
               <li className="flex items-center gap-1.5 sm:gap-2">
@@ -167,7 +169,8 @@ export default function Inicio() {
             </ul>
           </section>
           <Forecast dados={dados} />
-        </>
+          </div>
+        </div>
       ) : offline ? (
         <Alert>
           <CircleAlert aria-hidden="true" />
