@@ -352,9 +352,10 @@ export default function Painel() {
   );
 
   if (modoTelao) {
+    const festaRolando = dados && !dados.ajustes.encerradaEm ? dados : null;
     return (
-      <main className="min-h-dvh w-full space-y-3 px-4 py-3 xl:px-6">
-        <ApresentacaoTelao pronto={Boolean(dados && !dados.ajustes.encerradaEm)} offline={offline} sair={sairTelao} telaCheia={telaCheia}>
+      <main className={cn("telao flex w-full flex-col gap-[0.8em] px-[1.2em] py-[0.9em]", festaRolando ? "h-dvh overflow-hidden" : "min-h-dvh")}>
+        <ApresentacaoTelao dados={festaRolando} offline={offline} sair={sairTelao} telaCheia={telaCheia}>
           {dados?.ajustes.encerradaEm && <AvisoRetrospectiva />}
           {painel}
         </ApresentacaoTelao>

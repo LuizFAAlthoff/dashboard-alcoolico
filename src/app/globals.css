@@ -858,3 +858,159 @@ h3 {
   .foto-entra { animation: none; }
   .foto-sai { animation: none; opacity: 0; }
 }
+
+/* ---------------------------------------------------------------------------
+   Telão (TV do local). Tudo é medido em "em": o tamanho da fonte base acompanha
+   a altura da tela (ou a largura, se a tela for estreita), então o layout inteiro
+   cresce junto e ocupa a TV sem sobrar espaço em branco.
+   --------------------------------------------------------------------------- */
+.telao {
+  font-size: clamp(10px, min(1.78dvh, 1vw), 44px);
+}
+
+.telao-cerveja {
+  background: linear-gradient(180deg, #ffd56e 0%, #f6b02a 30%, #e8960f 65%, #c2700c 100%);
+}
+
+.telao-entra {
+  animation: telao-entra 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.telao-vira {
+  animation: telao-vira 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  backface-visibility: hidden;
+}
+
+.telao-ken-burns {
+  animation: telao-ken-burns 9s ease-out both;
+}
+
+.telao-onda {
+  animation: telao-onda 2.4s linear infinite;
+}
+
+.telao-onda-lenta {
+  animation: telao-onda 4.2s linear infinite reverse;
+}
+
+.telao-bolha {
+  position: absolute;
+  bottom: -2em;
+  border-radius: 9999px;
+  border: 0.12em solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.18);
+  animation: telao-bolha var(--duracao, 3s) ease-in var(--atraso, 0s) infinite;
+}
+
+.telao-progresso {
+  transform-origin: left;
+  animation: telao-progresso var(--duracao, 10s) linear both;
+}
+
+.telao-mais-um {
+  animation: telao-mais-um 2.2s ease-out both;
+}
+
+.telao-brilho {
+  animation: telao-brilho 2.4s ease-out both;
+}
+
+.telao-aviso {
+  animation: telao-aviso 6.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.telao-pulso {
+  animation: telao-pulso 2.2s ease-in-out infinite;
+}
+
+.telao-chopp-enche {
+  animation: telao-chopp-enche 0.85s cubic-bezier(0.55, 0.05, 0.3, 1) both;
+}
+
+.telao-chopp-esvazia {
+  animation: telao-chopp-esvazia 0.9s cubic-bezier(0.6, 0, 0.35, 1) both;
+}
+
+.telao-chopp-titulo {
+  animation: telao-chopp-titulo 1.4s ease-out both;
+}
+
+@keyframes telao-entra {
+  from { opacity: 0; transform: translateY(1.4em) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes telao-vira {
+  from { opacity: 0.2; transform: perspective(1400px) rotateY(-80deg) scale(0.92); }
+  to { opacity: 1; transform: perspective(1400px) rotateY(0) scale(1); }
+}
+
+@keyframes telao-ken-burns {
+  from { transform: scale(1.02); }
+  to { transform: scale(1.12) translateY(-1.5%); }
+}
+
+@keyframes telao-onda {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+@keyframes telao-bolha {
+  0% { transform: translateY(0) scale(0.5); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(-110dvh) scale(1.15); opacity: 0; }
+}
+
+@keyframes telao-progresso {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes telao-mais-um {
+  0% { opacity: 0; transform: translateY(0.6em) scale(0.7); }
+  15% { opacity: 1; transform: translateY(0) scale(1.15); }
+  70% { opacity: 1; transform: translateY(-0.4em) scale(1); }
+  100% { opacity: 0; transform: translateY(-1.4em); }
+}
+
+@keyframes telao-brilho {
+  0% { background: rgba(242, 165, 22, 0.55); }
+  100% { background: rgba(242, 165, 22, 0); }
+}
+
+@keyframes telao-aviso {
+  0% { opacity: 0; transform: translateY(130%) scale(0.9); }
+  9% { opacity: 1; transform: translateY(-6%) scale(1.02); }
+  14%, 88% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(130%) scale(0.95); }
+}
+
+@keyframes telao-pulso {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+/* Transição entre telas: o copo enche de baixo para cima, a tela troca e a cerveja segue subindo. */
+@keyframes telao-chopp-enche {
+  from { transform: translateY(112%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes telao-chopp-esvazia {
+  from { transform: translateY(0); }
+  to { transform: translateY(-122%); }
+}
+
+@keyframes telao-chopp-titulo {
+  0% { opacity: 0; transform: translateY(1em) scale(0.9); }
+  40%, 70% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-1em); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .telao-entra, .telao-vira, .telao-ken-burns, .telao-onda, .telao-onda-lenta, .telao-bolha,
+  .telao-mais-um, .telao-brilho, .telao-aviso, .telao-pulso, .telao-chopp-titulo {
+    animation: none !important;
+  }
+  .telao-progresso { display: none; }
+}
