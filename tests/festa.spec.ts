@@ -226,6 +226,10 @@ test("unifica cadastros e recupera o perfil principal com código da organizaç�
   await expect(page).toHaveURL(/\/copo$/);
   await expect(page.getByText("Último copo às", { exact: false })).toBeVisible();
 
+  await page.goto("/perfil");
+  await expect(page.getByText("2 drinks registrados", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Resumo da Confra" })).toContainText("2 drinks");
+
   expect((await request.get("/api/eu", { headers: { "x-token": token } })).status()).toBe(404);
   const reenvio = await request.post("/api/participantes", { data: recuperar, headers: { "x-envio-id": resposta.request().headers()["x-envio-id"] } });
   expect(reenvio.ok()).toBeTruthy();

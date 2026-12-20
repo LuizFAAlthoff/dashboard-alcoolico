@@ -237,6 +237,11 @@ export default function PerfilPage() {
                       {eu.participante.nome}
                     </h2>
                     <p className="wrap-anywhere text-sm text-muted-foreground">{eu.participante.area}</p>
+                    {eu.resumo && eu.resumo.drinks > 0 && (
+                      <p className="mt-0.5 text-sm font-medium text-foreground">
+                        {num(eu.resumo.drinks)} {eu.resumo.drinks === 1 ? "drink registrado" : "drinks registrados"}
+                      </p>
+                    )}
                     {eu.ultimoCopo && (
                       <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                         Último copo às {hora(eu.ultimoCopo)}
@@ -454,6 +459,7 @@ function ResumoConfra({ eu, token }: { eu: Eu; token: string }) {
         {eu.resumo && (
           <p className="text-sm tabular-nums">
             {num(eu.copos)} {eu.copos === 1 ? "copo" : "copos"} de chopp · {num(eu.resumo.aguas)} {eu.resumo.aguas === 1 ? "copo" : "copos"} de água
+            {" · "}{num(eu.resumo.drinks)} {eu.resumo.drinks === 1 ? "drink" : "drinks"}
             {" · "}{num(eu.resumo.fotos)} {eu.resumo.fotos === 1 ? "foto" : "fotos"} · {num(eu.resumo.recados)} {eu.resumo.recados === 1 ? "recado" : "recados"}
           </p>
         )}
