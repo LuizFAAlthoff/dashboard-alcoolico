@@ -1,6 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { TipoPublicacao } from "./types";
+
+export function publicarMomento(token: string, envio: string, tipo: TipoPublicacao, texto: string, foto?: Blob) {
+  const formulario = new FormData();
+  formulario.set("tipo", tipo);
+  formulario.set("texto", texto.trim());
+  if (foto) formulario.set("foto", foto, "momento.jpg");
+  return fetch("/api/feed/mensagens", { method: "POST", headers: { "x-token": token, "x-envio-id": envio }, body: formulario });
+}
 
 const CHAVE = "dashboard-alcoolico:token";
 const COOKIE = "chopp_bi_token";

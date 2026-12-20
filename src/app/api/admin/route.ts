@@ -4,7 +4,7 @@ import { caminhoCompartilhamento, caminhoConvite, chaveEvento } from "@/lib/aces
 import { comErros } from "@/lib/api";
 import { adminKey, MAX_COPO_PADRAO_ML, MAX_VOLUME_REGISTRO_ML } from "@/lib/config";
 import { db } from "@/lib/db";
-import { apagarFotos } from "@/lib/fotos";
+import { apagarFotos, fotoUrl } from "@/lib/fotos";
 import { agendarNotificacao, avisarRetrospectiva } from "@/lib/notificacoes";
 
 export const maxDuration = 60;
@@ -23,7 +23,7 @@ async function listar() {
     })),
     mensagens: mensagens.slice().reverse().map((m) => ({
       id: m.id, nome: nomes.get(m.participanteId) ?? "?", texto: m.texto,
-      copoId: m.copoId ?? null, criadoEm: m.criadoEm,
+      copoId: m.copoId ?? null, criadoEm: m.criadoEm, tipoPublicacao: m.tipoPublicacao, foto: fotoUrl(m.foto ?? null),
     })),
   }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -116,8 +116,11 @@ async function _POST(req: Request) {
       if (copo?.foto) await apagarFotos([copo.foto]);
       return Response.json({ ok: !!copo });
     }
-    case "apagarMensagem":
-      return Response.json({ ok: await db.apagarMensagem(String(body.id ?? "")) });
+    case "apagarMensagem": {
+      const mensagem = await db.apagarMensagem(String(body.id ?? ""));
+      if (mensagem?.foto) await apagarFotos([mensagem.foto]);
+      return Response.json({ ok: Boolean(mensagem) });
+    }
     case "apagarParticipante": {
       const fotos = await db.apagarParticipante(String(body.id ?? ""));
       if (fotos === null) return Response.json({ erro: "Perfil não encontrado." }, { status: 404 });

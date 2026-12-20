@@ -224,11 +224,13 @@ function CadastroConteudo() {
           </button>
 
           <label htmlFor="aceite" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-3 focus-within:border-ring">
-            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="foto-aviso" />
+            <Checkbox id="aceite" checked={aceito} onCheckedChange={setAceito} className="mt-0.5 size-5 shrink-0 rounded-sm" aria-labelledby="aceite-titulo" aria-describedby="aceite-aviso" />
             <span className="space-y-1">
-              <span id="aceite-titulo" className="block text-sm font-semibold">Aceito a exibição das minhas fotos</span>
-              <span id="foto-aviso" className="block text-sm leading-5 text-muted-foreground">
-                Seu nome e suas selfies aparecem no painel, no feed e na linha do tempo. Os dados serão apagados após a festa.
+              <span id="aceite-titulo" className="block text-sm font-semibold">Aceito os combinados da festa</span>
+              <span id="aceite-aviso" className="block space-y-2 text-sm leading-5 text-muted-foreground">
+                <span className="block">Autorizo a exibição do meu nome e das minhas selfies no painel, no feed e na linha do tempo. Autorizo também o compartilhamento das minhas fotos nos grupos da empresa em um especial sobre a confraternização.</span>
+                <span className="block">Se eu beber, me comprometo a beber com moderação. Sei que o ranking é uma brincadeira e que o importante é se divertir.</span>
+                <span className="block">Os registros da festa serão apagados do app após o evento.</span>
               </span>
             </span>
           </label>

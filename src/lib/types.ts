@@ -54,10 +54,15 @@ export type Reacao = {
   criadoEm: string; // ISO
 };
 
+export const TIPOS_PUBLICACAO = { foto: "Só foto", agua: "Copo de água", drink: "Drink" } as const;
+export type TipoPublicacao = keyof typeof TIPOS_PUBLICACAO;
+
 export type MensagemFeed = {
   id: string;
   participanteId: string;
   texto: string;
   copoId?: string | null;
+  foto?: string | null;
+  tipoPublicacao?: TipoPublicacao | null;
   criadoEm: string; // ISO
 };
