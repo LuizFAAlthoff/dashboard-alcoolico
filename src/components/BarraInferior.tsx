@@ -1,12 +1,13 @@
 "use client";
 
-import { BarChart3, Beer, Flame, House, Images } from "lucide-react";
+import { BarChart3, Beer, Clapperboard, Flame, House, Images } from "lucide-react";
 import Link from "next/link";
 import type { ComponentType } from "react";
 import { useToken } from "@/lib/cliente";
+import { FEED_ATIVO } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
-export type AbaInferior = "inicio" | "painel" | "feed" | "copo" | "linha" | "perfil";
+export type AbaInferior = "inicio" | "painel" | "feed" | "video" | "copo" | "linha" | "perfil";
 
 type IconeAba = ComponentType<{
   className?: string;
@@ -103,12 +104,11 @@ export function BarraInferior({ atual }: { atual: AbaInferior }) {
           </span>
         </Link>
 
-        <Aba
-          href="/feed"
-          ativa={atual === "feed"}
-          rotulo="Feed"
-          Icone={Flame}
-        />
+        {FEED_ATIVO ? (
+          <Aba href="/feed" ativa={atual === "feed"} rotulo="Feed" Icone={Flame} />
+        ) : (
+          <Aba href="/video" ativa={atual === "video"} rotulo="Vídeo" Icone={Clapperboard} />
+        )}
         <Aba
           href="/linha-do-tempo"
           ativa={atual === "linha"}

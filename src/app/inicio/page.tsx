@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowDownUp, CircleAlert, TrendingDown } from "lucide-react";
+import { ArrowDownUp, ChevronRight, CircleAlert, Clapperboard, TrendingDown } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BarraInferior } from "@/components/BarraInferior";
 import { LinkBotaoChopp } from "@/components/BotaoChopp";
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { lerResposta, num, useToken } from "@/lib/cliente";
-import { HORARIO_FESTA } from "@/lib/config";
+import { FEED_ATIVO, HORARIO_FESTA } from "@/lib/config";
 import { litrosEsperados } from "@/lib/contagem";
 import { calcularPrevisaoEstoque } from "@/lib/previsao";
 import type { Dashboard } from "@/lib/stats";
@@ -124,6 +125,22 @@ export default function Inicio() {
           <LinkPerfil />
         </div>
       </header>
+
+      {!FEED_ATIVO && (
+        <Link
+          href="/video"
+          className="group flex items-center gap-4 rounded-2xl bg-tinta p-4 text-white shadow-md transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:p-5"
+        >
+          <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-cerveja text-tinta">
+            <Clapperboard className="size-6" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display text-lg/6 font-bold sm:text-xl">Obrigado, time! O vídeo da confra chegou 🎬</span>
+            <span className="block text-sm text-white/80">Pódio, campeões, destaques e todas as fotos. Nos vemos em 2027!</span>
+          </span>
+          <ChevronRight aria-hidden="true" className="size-5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      )}
 
       {semConvite ? (
         <Alert>

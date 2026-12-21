@@ -20,7 +20,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { esquecerToken, idEnvio, lerResposta, salvarToken, useToken } from "@/lib/cliente";
 
 function destinoSeguro(bruto: string | null) {
-  if (bruto && ["/inicio", "/dashboard", "/copo", "/feed", "/linha-do-tempo", "/perfil"].includes(bruto)) return bruto;
+  if (bruto && ["/inicio", "/dashboard", "/copo", "/feed", "/video", "/linha-do-tempo", "/perfil"].includes(bruto)) return bruto;
   return "/inicio";
 }
 
