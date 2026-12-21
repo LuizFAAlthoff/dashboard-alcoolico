@@ -33,6 +33,7 @@ export default defineConfig({
       EVENT_INVITE_KEY: "convite-e2e",
       VAPID_PUBLIC_KEY: vapid.publicKey,
       VAPID_PRIVATE_KEY: vapid.privateKey,
+      NEXT_PUBLIC_FEED_ATIVO: "1",
     },
   },
 });

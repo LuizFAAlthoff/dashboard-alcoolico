@@ -1,6 +1,18 @@
 // Configurações gerais da brincadeira. Os valores de estoque e tamanho do copo
 // podem ser alterados na página /admin durante a festa.
 
+/**
+ * O feed foi desativado depois da confraternização: a página e a API saem do ar e o vídeo da festa
+ * ocupa o lugar dele. Para reativar, defina NEXT_PUBLIC_FEED_ATIVO=1 no build (os testes fazem isso).
+ */
+export const FEED_ATIVO = process.env.NEXT_PUBLIC_FEED_ATIVO === "1";
+
+/** Vídeo de encerramento da Confra TDBusiness 2026 (arquivos em public/video). */
+export const VIDEO_CONFRA = {
+  src: "/video/confra-tdbusiness-2026.mp4",
+  capa: "/video/confra-tdbusiness-2026-capa.jpg",
+};
+
 export const HORARIO_FESTA = {
   inicio: "2026-12-20T11:30:00-03:00",
   fim: "2026-12-20T18:00:00-03:00",

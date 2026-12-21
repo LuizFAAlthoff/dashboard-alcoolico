@@ -46,6 +46,12 @@ Os endereços antigos `/entrar` e `/qr` redirecionam para `/`.
 - **Missão relâmpago:** em **Administração → Missão relâmpago**, escolha uma missão pronta ou escreva uma e defina a duração. O banner aparece no topo de todas as telas da festa (menos cadastro, admin e retrospectiva) e os aparelhos inscritos recebem uma notificação.
 - **Resumo da Confra:** em **Meu perfil**, **Gerar meu resumo** cria uma imagem (1080 × 1350) com copos, posição, litros, água e medalhas para compartilhar ou baixar.
 
+## Depois da festa: feed desativado e vídeo
+
+Depois da Confra TDBusiness 2026, o feed saiu do ar: a aba **Feed** virou **Vídeo**, `/feed` redireciona para `/video` e `GET /api/feed` responde 410. Os recados e fotos continuam no banco; as selfies seguem na linha do tempo. A página `/video` mostra o vídeo de encerramento (`public/video/`) com o agradecimento da organização, e a tela inicial ganha um atalho para ela.
+
+Para reativar o feed, defina `NEXT_PUBLIC_FEED_ATIVO=1` nas variáveis de ambiente da Vercel e publique de novo (a variável entra no build). `npm run test:e2e` já faz o build com o feed ligado.
+
 ## Verificar mudanças
 
 ```bash

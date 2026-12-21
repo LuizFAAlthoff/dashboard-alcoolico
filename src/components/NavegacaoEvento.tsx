@@ -1,10 +1,11 @@
-import { BarChart3, Flame, House, Images, User } from "lucide-react";
+import { BarChart3, Clapperboard, Flame, House, Images, User } from "lucide-react";
 import Link from "next/link";
+import { FEED_ATIVO } from "@/lib/config";
 
 const itemClasse =
   "nav-evento-item inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=page]:bg-cerveja/24 aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-cerveja/54 [&_svg]:size-4 [&_svg]:shrink-0 aria-[current=page]:[&_svg]:text-primary";
 
-export function NavegacaoEvento({ atual }: { atual?: "inicio" | "painel" | "feed" | "linha" | "perfil" }) {
+export function NavegacaoEvento({ atual }: { atual?: "inicio" | "painel" | "feed" | "video" | "linha" | "perfil" }) {
   return (
     <nav
       aria-label="Navegação do evento"
@@ -16,9 +17,15 @@ export function NavegacaoEvento({ atual }: { atual?: "inicio" | "painel" | "feed
       <Link href="/dashboard" aria-current={atual === "painel" ? "page" : undefined} className={itemClasse}>
         <BarChart3 aria-hidden="true" /> Painel
       </Link>
-      <Link href="/feed" aria-current={atual === "feed" ? "page" : undefined} className={itemClasse}>
-        <Flame aria-hidden="true" /> Feed
-      </Link>
+      {FEED_ATIVO ? (
+        <Link href="/feed" aria-current={atual === "feed" ? "page" : undefined} className={itemClasse}>
+          <Flame aria-hidden="true" /> Feed
+        </Link>
+      ) : (
+        <Link href="/video" aria-current={atual === "video" ? "page" : undefined} className={itemClasse}>
+          <Clapperboard aria-hidden="true" /> Vídeo
+        </Link>
+      )}
       <Link href="/linha-do-tempo" aria-current={atual === "linha" ? "page" : undefined} className={itemClasse}>
         <Images aria-hidden="true" /> Linha do tempo
       </Link>

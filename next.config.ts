@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/entrar", destination: "/", permanent: false },
       { source: "/qr", destination: "/", permanent: false },
+      // Feed desativado após a festa: quem abrir o endereço antigo vai para o vídeo.
+      ...(process.env.NEXT_PUBLIC_FEED_ATIVO === "1" ? [] : [{ source: "/feed", destination: "/video", permanent: false }]),
     ];
   },
   turbopack: {

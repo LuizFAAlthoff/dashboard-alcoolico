@@ -9,7 +9,7 @@ import { LogoChoppBi, MedalhaPosicao } from "@/components/IconesChopp";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ErroResposta, hora, lerResposta, num } from "@/lib/cliente";
-import { HORARIO_FESTA } from "@/lib/config";
+import { FEED_ATIVO, HORARIO_FESTA } from "@/lib/config";
 import { miniaturaFoto } from "@/lib/miniaturas";
 import type { Retrospectiva } from "@/lib/retrospectiva";
 import { cn } from "@/lib/utils";
@@ -75,7 +75,9 @@ export function ApresentacaoRetrospectiva({ previa = false }: { previa?: boolean
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/feed" className={buttonVariants({ size: "touch" })}><Flame aria-hidden="true" /> Ver o feed</Link>
+            {FEED_ATIVO
+              ? <Link href="/feed" className={buttonVariants({ size: "touch" })}><Flame aria-hidden="true" /> Ver o feed</Link>
+              : <Link href="/video" className={buttonVariants({ size: "touch" })}><Clapperboard aria-hidden="true" /> Ver o vídeo</Link>}
             <Link href="/linha-do-tempo" className={buttonVariants({ size: "touch", variant: "outline" })}><Images aria-hidden="true" /> Linha do tempo</Link>
             <Button size="touch" variant="ghost" onClick={() => { setErro(""); setAguardando(false); setTentativa((atual) => atual + 1); }}>Atualizar</Button>
           </div>
